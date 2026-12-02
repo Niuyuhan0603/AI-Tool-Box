@@ -25,6 +25,11 @@ public sealed partial class EdgeExtensionTestPage : Page
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            return;
+        }
+
         if (_web is null)
         {
             _web = new WebView2
@@ -32,6 +37,8 @@ public sealed partial class EdgeExtensionTestPage : Page
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
+            // 静态控件跨页面存活，退出时需由统一清理关闭
+            WebView2Lifecycle.Register(_web);
             _ = InitAsync();
         }
         if (!ReferenceEquals(WebHost.Child, _web))

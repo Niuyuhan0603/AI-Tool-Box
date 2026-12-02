@@ -27,11 +27,15 @@ public sealed class AiAssistChatService : IAiAssistChatService
     private static readonly HttpClient Http = CreateClient();
 
     private readonly ILogger _logger;
+    private readonly IOllamaService _local;
 
     /// <summary>初始化聊天服务。</summary>
-    public AiAssistChatService(ILogger logger)
+    /// <param name="logger">日志器。</param>
+    /// <param name="local">进程内本地推理后端（免鉴权本地档案使用，无需启动 ollama serve）。</param>
+    public AiAssistChatService(ILogger logger, IOllamaService local)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _local = local ?? throw new ArgumentNullException(nameof(local));
     }
 
     private static HttpClient CreateClient()
@@ -54,15 +58,25 @@ public sealed class AiAssistChatService : IAiAssistChatService
     {
         ArgumentNullException.ThrowIfNull(profile);
         var baseUrl = (profile.BaseUrl ?? string.Empty).Trim().TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            throw new InvalidOperationException("API 基地址为空，请在设置中填写。");
-        }
         // 以调用方传入的模型为准（侧栏可临时改用本机实际已 pull 的模型），空值才回退档案默认
         var useModel = string.IsNullOrWhiteSpace(model) ? profile.DefaultModel : model.Trim();
         if (string.IsNullOrWhiteSpace(useModel))
         {
             throw new InvalidOperationException("模型标识为空：请在侧栏填写或先加载本机模型列表。");
+        }
+
+        // 本地免鉴权档案（空基地址 / 回环地址）：走进程内 LLamaSharp，无需启动 ollama serve
+        if (profile.NoKeyRequired && OllamaService.IsLoopbackEndpoint(baseUrl))
+        {
+            _logger.Information("右侧栏AI辅助请求：{Name}（进程内本地推理）模型={Model} 轮次={Turns}",
+                profile.DisplayName, useModel, turns.Count);
+            await _local.GenerateChatStreamAsync(useModel, turns, onDelta, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            throw new InvalidOperationException("API 基地址为空，请在设置中填写。");
         }
 
         using var req = new HttpRequestMessage(HttpMethod.Post,

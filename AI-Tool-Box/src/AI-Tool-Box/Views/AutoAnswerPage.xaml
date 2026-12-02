@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls"
     mc:Ignorable="d">
 
     <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
@@ -26,6 +27,59 @@
                     <x:String>离线模式：手动指定区域</x:String>
                     <x:String>联网模式：AI 驱动浏览器</x:String>
                 </RadioButtons>
+
+                <!-- ===== 题库 / 上下文（本机存储，离线推理与联网 API 共用） ===== -->
+                <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="6" Padding="12">
+                    <StackPanel Spacing="8">
+                        <Grid>
+                            <TextBlock Text="题库 / 上下文" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ContextCountText" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" FontSize="12" Opacity="0.75" Text="0 条"/>
+                        </Grid>
+                        <TextBlock FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                                   Text="用例保存在本机，可在离线推理与远端 API 两种答题链路中复用；导出后可直接发给他人导入。"/>
+                        <TextBlock x:Name="ContextPathText" FontSize="11" Opacity="0.6"
+                                   TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        <Grid ColumnSpacing="8" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Button Grid.Row="0" Grid.Column="0" Content="导入…" HorizontalAlignment="Stretch"
+                                    Click="OnImportContextClick"/>
+                            <Button Grid.Row="0" Grid.Column="1" Content="导出…" HorizontalAlignment="Stretch"
+                                    Click="OnExportContextClick"/>
+                            <Button Grid.Row="1" Grid.Column="0" Content="保存到本机" HorizontalAlignment="Stretch"
+                                    Click="OnSaveContextClick"/>
+                            <Button Grid.Row="1" Grid.Column="1" Content="重新加载" HorizontalAlignment="Stretch"
+                                    Click="OnReloadContextClick"/>
+                            <Button Grid.Row="2" Grid.ColumnSpan="2" Content="清空题库" HorizontalAlignment="Stretch"
+                                    Click="OnClearContextClick"/>
+                        </Grid>
+                        <controls:Expander Header="添加用例（标题 + 题目 + 参考答案 + 标签）">
+                            <StackPanel Spacing="6" Padding="0,4,0,0">
+                                <TextBox x:Name="ContextTitleBox" Header="标题" PlaceholderText="例如：P1001 A+B Problem"/>
+                                <TextBox x:Name="ContextQuestionBox" Header="题目" AcceptsReturn="True"
+                                         TextWrapping="Wrap" Height="66"
+                                         PlaceholderText="粘贴题面（必填）"/>
+                                <TextBox x:Name="ContextAnswerBox" Header="参考答案" AcceptsReturn="True"
+                                         TextWrapping="Wrap" Height="66"
+                                         PlaceholderText="参考代码或解法要点"/>
+                                <TextBox x:Name="ContextTagsBox" Header="标签（逗号分隔）"
+                                         PlaceholderText="例如：入门,模拟,洛谷"/>
+                                <Button Content="保存到题库" HorizontalAlignment="Left"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Click="OnAddContextItemClick"/>
+                            </StackPanel>
+                        </controls:Expander>
+                    </StackPanel>
+                </Border>
 
                 <!-- ===== 离线模式 ===== -->
                 <StackPanel x:Name="OfflinePanel" Spacing="10">
@@ -108,7 +162,7 @@
                     <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="12">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="本机 Ollama（离线代码生成）" FontWeight="SemiBold"/>
+                            <TextBlock Text="本地 AI 推理（离线代码生成）" FontWeight="SemiBold"/>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -118,9 +172,10 @@
                                           HorizontalAlignment="Stretch" PlaceholderText="选择或输入模型名"/>
                                 <Button Grid.Column="1" Content="刷新" VerticalAlignment="Bottom" Click="OnRefreshModelsClick"/>
                             </Grid>
-                            <TextBox x:Name="BaseUrlBox" Header="Ollama 地址" Text="http://localhost:11434"/>
+                            <TextBox x:Name="BaseUrlBox" Header="推理端点（留空=进程内）"
+                                     PlaceholderText="留空即可：进程内推理，不依赖 Ollama 进程或 11434 端口"/>
                             <TextBlock x:Name="ModelStatusText" FontSize="12" Opacity="0.75" TextWrapping="Wrap"
-                                       Text="点「刷新」读取本机已安装模型。"/>
+                                       Text="点「刷新」读取本机已安装模型（进程内，无需 ollama serve）。"/>
                         </StackPanel>
                     </Border>
 
@@ -134,6 +189,7 @@
                                 <Button x:Name="RunOfflineButton" Content="开始自动答题"
                                         Style="{StaticResource AccentButtonStyle}" Click="OnRunOfflineClick"/>
                                 <Button x:Name="StopOfflineButton" Content="停止" IsEnabled="False" Click="OnStopClick"/>
+                                <Button x:Name="CheckLoginButton" Content="检查登录态" Click="OnCheckLoginClick"/>
                                 <ProgressRing x:Name="OfflineRing" IsActive="False" Width="20" Height="20"
                                               VerticalAlignment="Center"/>
                             </StackPanel>
@@ -152,9 +208,18 @@
                                      PlaceholderText="例如：打开洛谷 P1001，写一份能通过的 C++ 代码并提交，确认结果是否为 AC"/>
                             <NumberBox x:Name="MaxStepsBox" Header="最大步数" Value="30" Minimum="1"
                                        SpinButtonPlacementMode="Compact"/>
-                            <ComboBox x:Name="OnlineApiSelector" Header="API 档案（仅显示连通性测试通过的）"
-                                      HorizontalAlignment="Stretch" PlaceholderText="选择用于联网答题的 API"
-                                      SelectionChanged="OnOnlineApiChanged"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="200"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0" x:Name="OnlineApiSelector"
+                                          Header="API 档案（仅显示连通性测试通过的）"
+                                          HorizontalAlignment="Stretch" PlaceholderText="选择用于联网答题的 API"
+                                          SelectionChanged="OnOnlineApiChanged"/>
+                                <ComboBox Grid.Column="1" x:Name="OnlineModelBox" Header="模型" IsEditable="True"
+                                          HorizontalAlignment="Stretch" PlaceholderText="选择或输入模型"/>
+                            </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button x:Name="RetestApisButton" Content="重新测试连通性" Click="OnRetestApisClick"/>
                                 <TextBlock x:Name="ApiTestStatusText" FontSize="12" Opacity="0.75"

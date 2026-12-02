@@ -91,11 +91,23 @@ public sealed partial class MainWindow : Window,
             _logger.Warning(ex, "托盘服务启动失败");
         }
 
-        // 应用退出时终止内嵌外部程序（JiYuTrainer / MusicPlayer2），防止窗口随父销毁后进程滞留
+        // 应用退出时终止内嵌外部程序（JiYuTrainer / MusicPlayer2），并统一关闭所有 WebView2，
+        // 防止窗口随父销毁后进程（含 msedgewebview2 子进程）继续滞留。
         this.Closed += (_, _) =>
         {
+            ShutdownWebViews();
             Views.JiYuTrainerPage.ShutdownForAppExit();
             Views.MusicPlayerPage.ShutdownForAppExit();
+        };
+
+        // 兜底：托盘"退出"走 AppWindow.Destroy，个别情况下可能不触发 Window.Closed；
+        // 托盘服务已先注册 Closing（缩小至托盘会置 Cancel=true），因此这里只在放行关闭时清理（幂等）。
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!args.Cancel)
+            {
+                ShutdownWebViews();
+            }
         };
 
         // "Edge扩展引入测试"侧栏项：仅在内测人员已解锁（设置页输入口令 114514）时可见
@@ -112,6 +124,104 @@ public sealed partial class MainWindow : Window,
         }
 
         _ = PlaySplashAsync();
+    }
+
+    // ==================== 退出清理 ====================
+
+    /// <summary>退出清理流程（幂等：多条退出路径共用同一个任务，避免重复关闭/重复杀进程）。</summary>
+    private readonly object _exitCleanupGate = new();
+    private Task? _exitCleanupTask;
+
+    /// <summary>
+    /// 执行退出清理（供托盘"退出"等异步退出路径 await）：
+    /// 置关闭标志阻止新建 WebView2 → 关闭主壳与全部登记实例 → 等待内核退出 → 强杀本应用派生的 msedgewebview2。
+    /// 不触碰 UserDataFolder / CreationProperties，缓存与登录态（Cookie）保持原样。
+    /// </summary>
+    internal Task ShutdownForExitAsync()
+    {
+        lock (_exitCleanupGate)
+        {
+            return _exitCleanupTask ??= RunExitCleanupAsync();
+        }
+    }
+
+    /// <summary>退出清理主体。首次 await 之前同步执行（调用方为 UI 线程时即关闭 UI 控件），之后不阻塞 UI 线程。</summary>
+    private async Task RunExitCleanupAsync()
+    {
+        // 1) 先置关闭标志：阻止退出过程中 Loaded/导航等再拉起新的 WebView2 内核进程
+        WebView2Lifecycle.IsShuttingDown = true;
+
+        // 2) 主壳常驻 HiddenWebHost，不随页面卸载，必须先关闭其全部标签
+        try
+        {
+            WebShellLayer.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "退出时关闭主 WebShell 失败");
+        }
+
+        // 3) 各功能页 / 静态控件 / 独立窗口登记的 WebView2 统一关闭（上限 1.5 秒，避免退出长时间卡住）
+        try
+        {
+            await WebView2Lifecycle.ShutdownAllAsync()
+                .WaitAsync(TimeSpan.FromSeconds(1.5))
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Debug(ex, "退出时统一关闭 WebView2 超时或失败（继续强制回收）");
+        }
+
+        // 4) 留出 500ms 让内核自行退出（正常路径下浏览器进程会在此阶段消失）
+        try
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 退出阶段延时被取消可忽略
+        }
+
+        // 5) 定时强杀本应用派生的 msedgewebview2（含孙/重孙进程），绝不波及其他应用
+        try
+        {
+            int killed = WebView2ProcessReaper.KillDescendants(Environment.ProcessId);
+            if (killed == 0)
+            {
+                _logger.Information("退出清理：无需要强制结束的 msedgewebview2 子进程");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "强制回收 WebView2 子进程失败");
+        }
+
+        // 6) 全部控件已关闭：丢弃共享 Environment 引用，避免其继续持有浏览器进程
+        try
+        {
+            WebShell.ResetSharedEnvironment();
+        }
+        catch (Exception ex)
+        {
+            _logger.Debug(ex, "丢弃共享 WebView2 环境引用失败（退出阶段可忽略）");
+        }
+
+        _logger.Information("WebView2 退出清理流程完成");
+    }
+
+    /// <summary>同步等待版：Window.Closed / AppWindow.Closing 路径下 UI 线程随后即退出，无法等待异步续体。</summary>
+    private void ShutdownWebViews()
+    {
+        try
+        {
+            // 任务内部首个 await 之前已在当前线程执行关闭动作，且后续均 ConfigureAwait(false)，不会死锁
+            ShutdownForExitAsync().Wait(TimeSpan.FromSeconds(3));
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "退出时统一关闭 WebView2 失败");
+        }
     }
 
     // ==================== 调试口（输入 114514 解锁） ====================
@@ -409,7 +519,7 @@ public sealed partial class MainWindow : Window,
                         "AnswerShare" => NavigateWithLog<AnswerSharePage>("分享题目答案（AnswerSharePage）"),
                         "AutoAnswer" => NavigateWithLog<AutoAnswerPage>("自动答题（AutoAnswerPage：区域拾取 + 本机模型生成代码 + 自动提交）"),
                         "LanAI" => NavigateWithLog<LanAIPage>("局域网 AI 服务（LanAIPage）"),
-                        "Ollama" => NavigateWithLog<OllamaPage>("本地 Ollama（OllamaPage：一键启动 / 模型管理）"),
+                        "Ollama" => NavigateWithLog<OllamaPage>("本地 AI 推理（llama.cpp，CUDA 显存适配 / 模型管理）"),
                         "MediaSummary" => NavigateWithLog<MediaSummaryPage>("音视频 AI 总结（MediaSummaryPage：抽取音频/转写/总结）"),
                         "MindMap" => NavigateWithLog<MindMapPage>("思维导图（MindMapPage：Markdown → SVG/PNG/HTML/MD）"),
                         "HtmlEditor" => NavigateWithLog<HtmlEditorPage>("HTML 编辑器（HtmlEditorPage：富文本 + AI + 多格式导出）"),

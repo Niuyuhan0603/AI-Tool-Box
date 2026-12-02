@@ -38,6 +38,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -55,13 +56,31 @@
                                 Command="{x:Bind ViewModel.GenerateCommand}"/>
                     </Grid>
 
-                    <TextBox Grid.Row="2"
+                    <!-- AI 厂商 / 模型选择：与全局选择器同步 -->
+                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                  HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.AiPicker.StatusText, Mode=OneWay}">
+                            <TextBlock Text="AI 厂商" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                            <ComboBox MinWidth="140" PlaceholderText="选择厂商"
+                                      ItemsSource="{x:Bind ViewModel.AiPicker.Profiles, Mode=OneWay}"
+                                      SelectedItem="{x:Bind ViewModel.AiPicker.SelectedProfile, Mode=TwoWay}"
+                                      DisplayMemberPath="DisplayName"/>
+                            <TextBlock Text="模型" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                            <ComboBox MinWidth="120" IsEditable="True" PlaceholderText="选择或输入模型"
+                                      ItemsSource="{x:Bind ViewModel.AiPicker.Models, Mode=OneWay}"
+                                      Text="{x:Bind ViewModel.AiPicker.SelectedModel, Mode=TwoWay}"/>
+                            <Button Content="刷新模型" Command="{x:Bind ViewModel.AiPicker.RefreshModelsCommand}"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <TextBox Grid.Row="3"
                              Text="{x:Bind ViewModel.Markdown, Mode=TwoWay}"
                              AcceptsReturn="True" TextWrapping="Wrap"
                              FontFamily="Consolas"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"/>
 
-                    <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8">
                         <Button Content="Markdown 转思维导图" Click="OnRenderClick" Style="{StaticResource AccentButtonStyle}"/>
                         <Button Content="示例" Command="{x:Bind ViewModel.SampleCommand}"/>
                         <Button Content="清空" Command="{x:Bind ViewModel.ClearCommand}"/>

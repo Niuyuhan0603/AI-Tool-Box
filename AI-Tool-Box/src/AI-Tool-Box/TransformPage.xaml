@@ -25,6 +25,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- 标题 -->
@@ -95,6 +96,7 @@
                                 <x:String>图片 → PDF</x:String>
                                 <x:String>PDF 合并</x:String>
                                 <x:String>PDF → PNG</x:String>
+                                <x:String>EPUB → PDF</x:String>
                             </controls:RadioButtons>
 
                             <!-- 明细：DOCX → PDF -->
@@ -103,7 +105,7 @@
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="将 .docx 本地渲染为 PDF（保留段落与标题层级，正确显示中文）。"
+                                    <TextBlock Text="将 .docx 本地渲染为 PDF（保留字号、段落缩进、对齐与加粗等格式，正确显示中文）。"
                                                TextWrapping="Wrap" Opacity="0.8" FontSize="12"/>
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -147,8 +149,61 @@
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="用 PDF 引擎提取文字（支持中文）并写出 .docx；扫描件/图片型 PDF 请改用本地 OCR。"
+                                    <TextBlock Text="一次解析同时还原表格与字体（表格生成真实 Word 表格，字号/字体按原 PDF run 还原）；关闭高保真则改用结构化 Markdown。扫描件请保持勾选。"
                                                TextWrapping="Wrap" Opacity="0.8" FontSize="12"/>
+                                    <CheckBox Content="高保真模式（表格优先 + 字体/字号还原；单次解析，速度更快）"
+                                              IsChecked="{x:Bind ViewModel.PdfHighFidelity, Mode=TwoWay}"/>
+                                    <!-- OCR 模型：唯一一个下拉（内置 lit.exe + 扫描到的多模态模型），选中模型即写入并生效；
+                                         多模态缺文件时该组选项禁用并提示缺什么 / 期望路径 -->
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0"
+                                                  Header="OCR 模型（内置 lit.exe / 本地多模态模型，选中即生效）"
+                                                  HorizontalAlignment="Stretch"
+                                                  PlaceholderText="本地内置（lit.exe）"
+                                                  ItemsSource="{x:Bind ViewModel.EngineOptions, Mode=OneWay}"
+                                                  SelectedItem="{x:Bind ViewModel.SelectedEngine, Mode=TwoWay}"
+                                                  DisplayMemberPath="Name"
+                                                  ToolTipService.ToolTip="{x:Bind ViewModel.MtmdEngineHint, Mode=OneWay}">
+                                            <ComboBox.ItemContainerStyle>
+                                                <Style TargetType="ComboBoxItem">
+                                                    <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
+                                                    <Setter Property="ToolTipService.ToolTip" Value="{Binding Hint}"/>
+                                                </Style>
+                                            </ComboBox.ItemContainerStyle>
+                                        </ComboBox>
+                                        <Button Grid.Column="1" Content="重新检测"
+                                                VerticalAlignment="Bottom"
+                                                Command="{x:Bind ViewModel.RefreshMtmdCommand}"/>
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind ViewModel.MtmdEngineHint, Mode=OneWay}"
+                                               TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                                    <!-- 本地 AI 后处理：无纯文本 GGUF 时禁用并提示（视觉模型不能用于文本后处理） -->
+                                    <Grid ColumnSpacing="8" RowSpacing="6">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <CheckBox Grid.Row="0"
+                                                  Content="本地 AI 后处理（修正 OCR 乱码/断行）"
+                                                  IsChecked="{x:Bind ViewModel.LocalAiPostProcess, Mode=TwoWay}"
+                                                  IsEnabled="{x:Bind ViewModel.LocalAiAvailable, Mode=OneWay}"
+                                                  ToolTipService.ToolTip="{x:Bind ViewModel.LocalAiToolTip, Mode=OneWay}"/>
+                                        <ComboBox Grid.Row="1"
+                                                  Header="文本纠错模型（纯文本 GGUF，区别于上方 OCR 模型）"
+                                                  HorizontalAlignment="Stretch"
+                                                  PlaceholderText="未检测到纯文本模型"
+                                                  ItemsSource="{x:Bind ViewModel.LocalAiModels, Mode=OneWay}"
+                                                  SelectedItem="{x:Bind ViewModel.SelectedLocalAiModel, Mode=TwoWay}"
+                                                  IsEnabled="{x:Bind ViewModel.LocalAiAvailable, Mode=OneWay}"/>
+                                        <TextBlock Grid.Row="2"
+                                                   Text="启用后将改走结构化 Markdown 路径（高保真表格/字体本次不生效），扫描件仍由 lit.exe 自动 OCR；逐个文本块推理，速度较慢。"
+                                                   TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                                    </Grid>
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -191,7 +246,7 @@
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="多选 JPEG/PNG，按选择顺序合成一个 PDF；输出保存到 下载\AI-Tool-Box\Transform\。首次使用需联网加载 PDF 组件。"
+                                    <TextBlock Text="多选 JPEG/PNG，按选择顺序合成一个 PDF；输出保存到 下载\AI-Tool-Box\Transform\。PDF 组件为本地加载，离线可用。"
                                                TextWrapping="Wrap" Opacity="0.8" FontSize="12"/>
                                     <Button Content="选择图片并合成 PDF"
                                             Command="{x:Bind ViewModel.ImagesToPdfCommand}"
@@ -221,12 +276,66 @@
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" CornerRadius="6" Padding="12">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="选择单个 PDF，逐页渲染导出 PNG（2 倍缩放）；输出保存到 下载\AI-Tool-Box\Transform\。"
+                                    <TextBlock Text="选择单个 PDF，逐页渲染导出 PNG（约 300 DPI，清晰度更高）；输出保存到 下载\AI-Tool-Box\Transform\。"
                                                TextWrapping="Wrap" Opacity="0.8" FontSize="12"/>
                                     <Button Content="选择 PDF 并导出 PNG"
                                             Command="{x:Bind ViewModel.PdfToPngsCommand}"
                                             Style="{StaticResource AccentButtonStyle}"/>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ProgressBar Grid.Column="0" Value="{x:Bind ViewModel.PdfProgress, Mode=OneWay}"
+                                                     Minimum="0" Maximum="1" Height="8" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.PdfProgress, Mode=OneWay, Converter={StaticResource ProgressPct}}"
+                                                   VerticalAlignment="Center" MinWidth="60" TextAlignment="Right"/>
+                                    </Grid>
                                     <TextBlock Text="{x:Bind ViewModel.PdfStatus, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.85"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 明细：EPUB → PDF -->
+                            <Border x:Name="OfficeEpubToPdfPanel" Visibility="Collapsed"
+                                    Background="{ThemeResource LayerFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="选择 .epub 电子书，按章节顺序提取正文并本地打印为 PDF（保留中文与标题/段落/列表；epub 内嵌图片与自定义样式不参与打印）。"
+                                               TextWrapping="Wrap" Opacity="0.8" FontSize="12"/>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{x:Bind ViewModel.InputPath, Mode=TwoWay}"
+                                                 PlaceholderText="源 .epub 文件路径…" Header="输入文件"/>
+                                        <Button Grid.Column="1" Content="选取…" Command="{x:Bind ViewModel.PickInputFileCommand}" VerticalAlignment="Bottom"/>
+                                    </Grid>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{x:Bind ViewModel.OutputPath, Mode=TwoWay}"
+                                                 PlaceholderText="输出 .pdf 路径…" Header="输出文件"/>
+                                        <Button Grid.Column="1" Content="另存为…" Command="{x:Bind ViewModel.PickOutputFileCommand}" VerticalAlignment="Bottom"/>
+                                    </Grid>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0"
+                                                Content="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource RunningText}}"
+                                                Click="OnRunEpubToPdf"
+                                                IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InvBool}}"
+                                                Style="{StaticResource AccentButtonStyle}" MinWidth="120"/>
+                                        <ProgressBar Grid.Column="1" Value="{x:Bind ViewModel.Progress, Mode=OneWay}" Minimum="0" Maximum="1" Height="8" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.Progress, Mode=OneWay, Converter={StaticResource ProgressPct}}" VerticalAlignment="Center" MinWidth="60" TextAlignment="Right"/>
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind ViewModel.Status, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.85"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -371,8 +480,71 @@
             </Border>
         </Grid>
 
+        <!-- 批量任务：一个文件 = 一个任务，多文件并发执行 -->
+        <controls:Expander Grid.Row="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                           Margin="0,8" IsExpanded="True">
+            <controls:Expander.Header>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="批量任务（多文件并发）" FontWeight="SemiBold"/>
+                    <TextBlock Text="每个文件视为一个任务，可同时执行多个；WebView2 打印类任务自动串行排队。"
+                               Opacity="0.7" FontSize="12" VerticalAlignment="Center"/>
+                </StackPanel>
+            </controls:Expander.Header>
+            <StackPanel Spacing="8" Margin="0,8,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox Header="任务类型" MinWidth="150" VerticalAlignment="Bottom"
+                              SelectedIndex="{x:Bind ViewModel.TaskKindIndex, Mode=TwoWay}">
+                        <x:String>Word → PDF</x:String>
+                        <x:String>PDF → Word</x:String>
+                        <x:String>视频 → MP4</x:String>
+                        <x:String>音视频格式互转</x:String>
+                        <x:String>EPUB → PDF</x:String>
+                    </ComboBox>
+                    <ComboBox Header="目标格式（仅“音视频格式互转”生效）" MinWidth="190" VerticalAlignment="Bottom"
+                              SelectedIndex="{x:Bind ViewModel.TaskTargetFormatIndex, Mode=TwoWay}">
+                        <x:String>.mp3</x:String>
+                        <x:String>.flac</x:String>
+                        <x:String>.wav</x:String>
+                        <x:String>.mkv</x:String>
+                        <x:String>.mp4</x:String>
+                    </ComboBox>
+                    <Button Content="添加文件…" VerticalAlignment="Bottom"
+                            Command="{x:Bind ViewModel.AddBatchFilesCommand}"/>
+                    <Button Content="开始全部" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom"
+                            Command="{x:Bind ViewModel.RunTasksCommand}"
+                            IsEnabled="{x:Bind ViewModel.TasksBusy, Mode=OneWay, Converter={StaticResource InvBool}}"/>
+                    <Button Content="清空" VerticalAlignment="Bottom"
+                            Command="{x:Bind ViewModel.ClearTasksCommand}"/>
+                </StackPanel>
+                <TextBlock Text="{x:Bind ViewModel.TaskStatus, Mode=OneWay}" TextWrapping="Wrap" Opacity="0.85"/>
+                <ListView ItemsSource="{x:Bind ViewModel.Tasks, Mode=OneWay}"
+                          MaxHeight="260" MinHeight="0" SelectionMode="None">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConvertTask">
+                            <Grid ColumnSpacing="8" Padding="4,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="200"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind FileName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{x:Bind Message, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                               Opacity="0.7" FontSize="12"/>
+                                </StackPanel>
+                                <ProgressBar Grid.Column="1" Value="{x:Bind Progress, Mode=OneWay}"
+                                             Minimum="0" Maximum="1" Height="8" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="{x:Bind Kind}" Opacity="0.6" FontSize="12"
+                                           MinWidth="72" VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </StackPanel>
+        </controls:Expander>
+
         <!-- 预览 / 最近输出 Tab -->
-        <controls:TabView Grid.Row="3"
+        <controls:TabView Grid.Row="4"
                           IsAddTabButtonVisible="False"
                           CanReorderTabs="False"
                           CanDragTabs="False"
@@ -402,15 +574,10 @@
             </controls:TabViewItem>
         </controls:TabView>
 
-        <!-- 隐藏 WebView2 工具页（PDF 工具：Assets/Web/pdf.html；1px 不可见占位保证初始化）。
-             PrintWeb 专门用于 DOCX→PDF 的 WebView2 打印渲染，与 PDF 工具页互不干扰。 -->
-        <Grid Grid.Row="4">
+        <!-- 隐藏 WebView2：PrintWeb 专用于 DOCX→PDF 的打印渲染（打印前会 Navigate 到临时 HTML）；
+             PDF 编辑（合并/裁剪/图片→PDF/批注导出）与文本提取/渲染已迁移到纯 C#（PDFsharp）+ lit.exe，不再需要隐藏工具页。 -->
+        <Grid Grid.Row="5">
             <StackPanel Orientation="Vertical">
-                <controls:WebView2 x:Name="PdfWeb"
-                                   Width="1" Height="1"
-                                   Opacity="0"
-                                   IsHitTestVisible="False"
-                                   IsTabStop="False"/>
                 <controls:WebView2 x:Name="PrintWeb"
                                    Width="1" Height="1"
                                    Opacity="0"

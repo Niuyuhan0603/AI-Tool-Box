@@ -1,4 +1,5 @@
 using AI_Tool_Box.Services;
+using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -21,6 +22,9 @@ public sealed partial class SoftwareAutomationPage : Page
     private readonly IAiQuickService _ai;
     private readonly DispatcherQueue _dispatcher;
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     /// <summary>初始化页面。</summary>
     public SoftwareAutomationPage()
     {
@@ -28,6 +32,8 @@ public sealed partial class SoftwareAutomationPage : Page
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger ?? Serilog.Log.Logger;
         _automation = App.Services.GetRequiredService<ISoftwareAutomationService>();
         _ai = App.Services.GetRequiredService<IAiQuickService>();
+        AiPicker = App.Services.GetRequiredService<AiModelPickerViewModel>();
+        AiPicker.RefreshProfiles();
         _dispatcher = DispatcherQueue.GetForCurrentThread() ?? DispatcherQueueController.CreateOnDedicatedThread().DispatcherQueue;
         ApplyPreset(0);
         _logger.Information("SoftwareAutomationPage 已加载");
@@ -198,7 +204,7 @@ public sealed partial class SoftwareAutomationPage : Page
         BusyRing.IsActive = true;
         try
         {
-            StatusText.Text = $"AI（{_ai.Describe()}）生成 {SelectedPreset} 脚本中…";
+            StatusText.Text = $"AI（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）生成 {SelectedPreset} 脚本中…";
             var instruction = SelectedPreset switch
             {
                 "Blender" => "你是 Blender Python 专家。根据需求生成可直接用 `blender --background --python` 执行的 Python 脚本，使用 bpy API；只输出代码，不要解释、不要 Markdown 代码块标记。",
@@ -206,7 +212,10 @@ public sealed partial class SoftwareAutomationPage : Page
                 "AutoCAD" => "你是 AutoCAD 脚本专家。根据需求生成 AutoCAD 命令行脚本（.scr，逐行命令）；只输出脚本内容，不要解释。",
                 _ => "你是编程助手。根据需求生成可直接运行的 Python 脚本；只输出代码，不要解释、不要 Markdown 代码块标记。",
             };
-            var code = await _ai.AskAsync(instruction, requirement);
+            var code = await _ai.AskAsync(
+                AiPicker.EffectiveProfile ?? throw new InvalidOperationException("未选择 AI 提供商，请先选择厂商。"),
+                AiPicker.EffectiveModel,
+                instruction, requirement);
             code = code.Replace("```python", string.Empty).Replace("```", string.Empty).Trim();
             ScriptBox.Text = code;
             StatusText.Text = "AI 已生成脚本，请检查后运行。";

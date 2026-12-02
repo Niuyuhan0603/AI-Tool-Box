@@ -186,6 +186,27 @@
                     </StackPanel>
                 </controls:Expander>
 
+                <!-- ===== Office 转换引擎（BetterOffice，可插拔） ===== -->
+                <controls:Expander Header="Office 转换引擎（BetterOffice）"
+                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Name="OfficeBundleStatusText" Text="BetterOffice：未探测"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                        <TextBox x:Name="OfficeBundlePathText" Header="资源目录" IsReadOnly="True"
+                                 PlaceholderText="未探测"/>
+                        <TextBlock Text="BetterOffice 为可选组件（Rust OOXML → WASM，Apache-2.0）。把发行包内的 index.html 与 betteroffice.js 放入上述目录后，HTML 编辑器即可导入 / 导出 docx、pptx、xlsx；未安装时自动使用现有导出能力。"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock x:Name="OfficeBundleMissingText" FontSize="12" Opacity="0.85"
+                                   TextWrapping="Wrap" Visibility="Collapsed"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="重新探测" Click="OnRefreshOfficeBundleClick"/>
+                            <Button Content="打开目录" Click="OnOpenOfficeBundleClick"/>
+                        </StackPanel>
+                    </StackPanel>
+                </controls:Expander>
+
                 <!-- ===== AI API 配置（主流厂商预填充：选厂商 → 选模型 → 填 Key） ===== -->
                 <controls:Expander Header="AI API 配置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="True">
                     <StackPanel Spacing="8">
@@ -247,7 +268,7 @@
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
-                        <CheckBox Content="免鉴权（本地服务，无需 API-Key，如 Ollama）"
+                        <CheckBox Content="免鉴权（本地服务，无需 API-Key，如本地 AI 推理）"
                                   IsChecked="{x:Bind ViewModel.AssistNoKeyRequired, Mode=TwoWay}"/>
                         <PasswordBox Header="API-Key（未填写 = 留空）"
                                      Password="{x:Bind ViewModel.AssistApiKeyInput, Mode=TwoWay}"

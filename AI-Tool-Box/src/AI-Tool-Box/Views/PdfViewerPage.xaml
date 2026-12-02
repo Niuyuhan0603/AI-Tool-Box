@@ -7,9 +7,10 @@
     <!--
         PDF 查看器（C# 原生实现）：
           • 查看/翻页/缩放：Windows.Data.Pdf 渲染到位图（系统内置，无需 JS）
+          • 两种查看模式：「单页」（默认，可批注/裁剪）与「滑动查看」（连续滚动浏览全部页）
           • 批注（文字/画笔）：Image 上方叠加 Canvas（Polyline / TextBlock）
           • 裁剪：拖拽矩形选区（Rectangle 叠加）
-          • 导出（含批注/裁剪）与合并：隐藏 PdfToolWeb 承载 pdf.html（pdf-lib）处理
+          • 导出（含批注/裁剪）与合并：纯 C#（PDFsharp，IPdfToolService）本地处理
         Row0 工具行（横向滚动）；Row1 查看区；Row2 状态栏。
     -->
     <Grid Padding="16" RowSpacing="12"
@@ -44,6 +45,12 @@
                 <Button Content="－" ToolTipService.ToolTip="缩小" Click="OnZoomOutClick" Padding="10,4"/>
                 <Button Content="适应宽度" ToolTipService.ToolTip="页面适应窗口宽度" Click="OnFitWidthClick"/>
                 <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
+                <!-- 查看模式切换：单页（批注/裁剪）/ 滑动查看（连续滚动全部页） -->
+                <ToggleButton x:Name="SingleModeBtn" Content="单页" IsChecked="True"
+                              ToolTipService.ToolTip="单页查看，可批注与裁剪" Click="OnViewModeClick"/>
+                <ToggleButton x:Name="ContinuousModeBtn" Content="滑动查看"
+                              ToolTipService.ToolTip="连续滚动查看全部页（只读，批注请切回单页）" Click="OnViewModeClick"/>
+                <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
                 <ToggleButton x:Name="ToolPanBtn" Content="浏览" IsChecked="True" Click="OnToolClick"/>
                 <ToggleButton x:Name="ToolTextBtn" Content="文字批注"
                               ToolTipService.ToolTip="点击页面添加文字批注" Click="OnToolClick"/>
@@ -72,40 +79,48 @@
             <ScrollViewer x:Name="ViewScroller"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto"
-                          ZoomMode="Disabled">
-                <Grid x:Name="ViewHost"
-                      MinWidth="8" MinHeight="8"
-                      Background="Transparent"
-                      RenderTransformOrigin="0,0">
-                    <Image x:Name="PageImage" Stretch="None"/>
-                    <!-- 批注/画笔叠加层（与渲染图同尺寸） -->
-                    <Canvas x:Name="AnnotCanvas"
-                            Background="Transparent"
-                            PointerPressed="OnCanvasPointerPressed"
-                            PointerMoved="OnCanvasPointerMoved"
-                            PointerReleased="OnCanvasPointerReleased"
-                            PointerExited="OnCanvasPointerExited"
-                            IsHitTestVisible="False"/>
-                    <!-- 裁剪选区框 -->
-                    <Rectangle x:Name="CropRect"
-                               Stroke="#00E5FF" StrokeThickness="2"
-                               Fill="#2200E5FF"
-                               Visibility="Collapsed"
-                               IsHitTestVisible="False"/>
-                    <!-- 空状态提示 -->
-                    <TextBlock x:Name="EmptyHint"
-                               Text="点击上方「打开 PDF」选择文件"
-                               Foreground="#6A7B8C" FontSize="16"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    <!-- 裁剪提示 -->
-                    <Border x:Name="CropHint"
-                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                            Margin="0,0,0,16"
-                            Background="#CC000000" CornerRadius="6" Padding="10,6"
-                            Visibility="Collapsed">
-                        <TextBlock Text="拖拽选择裁剪区域，然后点击「应用裁剪」"
-                                   Foreground="#9FB6C6" FontSize="12"/>
-                    </Border>
+                          ZoomMode="Disabled"
+                          SizeChanged="OnViewScrollerSizeChanged">
+                <Grid>
+                    <Grid x:Name="ViewHost"
+                          MinWidth="8" MinHeight="8"
+                          Background="Transparent"
+                          RenderTransformOrigin="0,0">
+                        <Image x:Name="PageImage" Stretch="None"/>
+                        <!-- 批注/画笔叠加层（与渲染图同尺寸） -->
+                        <Canvas x:Name="AnnotCanvas"
+                                Background="Transparent"
+                                PointerPressed="OnCanvasPointerPressed"
+                                PointerMoved="OnCanvasPointerMoved"
+                                PointerReleased="OnCanvasPointerReleased"
+                                PointerExited="OnCanvasPointerExited"
+                                IsHitTestVisible="False"/>
+                        <!-- 裁剪选区框 -->
+                        <Rectangle x:Name="CropRect"
+                                   Stroke="#00E5FF" StrokeThickness="2"
+                                   Fill="#2200E5FF"
+                                   Visibility="Collapsed"
+                                   IsHitTestVisible="False"/>
+                        <!-- 空状态提示 -->
+                        <TextBlock x:Name="EmptyHint"
+                                   Text="点击上方「打开 PDF」选择文件"
+                                   Foreground="#6A7B8C" FontSize="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <!-- 裁剪提示 -->
+                        <Border x:Name="CropHint"
+                                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                Margin="0,0,0,16"
+                                Background="#CC000000" CornerRadius="6" Padding="10,6"
+                                Visibility="Collapsed">
+                            <TextBlock Text="拖拽选择裁剪区域，然后点击「应用裁剪」"
+                                       Foreground="#9FB6C6" FontSize="12"/>
+                        </Border>
+                    </Grid>
+
+                    <!-- 滑动查看模式：全部页面按视口宽度纵向排列，上下滚动逐页浏览（按需渲染，避免大文档卡死） -->
+                    <StackPanel x:Name="ContinuousPanel" Spacing="12"
+                                HorizontalAlignment="Center" VerticalAlignment="Top"
+                                Padding="0,0,0,16" Visibility="Collapsed"/>
                 </Grid>
             </ScrollViewer>
         </Border>
@@ -116,13 +131,5 @@
                    Text="未打开文档"
                    Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                    FontSize="12"/>
-
-        <!-- 隐藏 PDF 工具页（pdf-lib：合并 / 批注+裁剪导出） -->
-        <WebView2 x:Name="PdfToolWeb"
-                  Grid.Row="1"
-                  Width="1" Height="1"
-                  Opacity="0"
-                  IsHitTestVisible="False"
-                  Visibility="Collapsed"/>
     </Grid>
 </Page>

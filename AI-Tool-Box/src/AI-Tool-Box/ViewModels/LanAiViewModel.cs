@@ -86,9 +86,19 @@ public partial class LanAiViewModel : ObservableObject
 
     public string OllamaBaseUrl
     {
-        get => Settings.OllamaBaseUrl;
-        set { Settings.OllamaBaseUrl = value ?? string.Empty; OnPropertyChanged(); }
+        get => IsLocalEndpoint(Settings.OllamaBaseUrl) ? string.Empty : Settings.OllamaBaseUrl;
+        set
+        {
+            Settings.OllamaBaseUrl = string.IsNullOrWhiteSpace(value) ? "inproc://llamasharp" : value.Trim();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(InfoText));
+        }
     }
+
+    private static bool IsLocalEndpoint(string? url) =>
+        string.IsNullOrWhiteSpace(url)
+        || url.StartsWith("inproc", StringComparison.OrdinalIgnoreCase)
+        || OllamaService.IsLoopbackEndpoint(url);
 
     public string ApiForwardBaseUrl
     {
@@ -117,11 +127,16 @@ public partial class LanAiViewModel : ObservableObject
     }
 
     [ObservableProperty] private bool _isScanningPeers;
+    [ObservableProperty] private bool _isSelfTesting;
+    [ObservableProperty] private string _selfTestSummary = "点击「运行自检」检查进程内推理、端口监听与本地 HTTP 连通性。";
     [ObservableProperty] private string _status = "局域网 AI 服务：本机可作为 AI 代理提供给同局域网其他电脑使用；或扫描保存其他电脑的 AI 代理。";
     [ObservableProperty] private LanAiPeer? _selectedOnlinePeer;
     [ObservableProperty] private LanAiSavedEndpoint? _selectedSavedEndpoint;
     [ObservableProperty] private LanAiAuthRequest? _selectedAuthRequest;
     [ObservableProperty] private string _saveEndpointName = string.Empty;
+
+    /// <summary>自检结果列表。</summary>
+    public ObservableCollection<LanAiSelfTestItem> SelfTestItems { get; } = new();
 
     public LanAiViewModel(ILogger logger, ILanAiService service)
     {
@@ -241,6 +256,35 @@ public partial class LanAiViewModel : ObservableObject
 
     // ============== 设置 ==============
 
+    private bool CanSelfTest => !IsSelfTesting;
+
+    /// <summary>运行最小连通性自检：进程内推理 / 端口监听 / 本地 HTTP 模型列表。</summary>
+    [RelayCommand(CanExecute = nameof(CanSelfTest))]
+    private async Task RunSelfTestAsync()
+    {
+        IsSelfTesting = true;
+        SelfTestSummary = "正在自检…";
+        try
+        {
+            var report = await _service.RunSelfTestAsync();
+            SelfTestItems.Clear();
+            foreach (var item in report.Items) SelfTestItems.Add(item);
+            SelfTestSummary = report.Summary;
+            OnPropertyChanged(nameof(InfoText));
+            OnPropertyChanged(nameof(IsServerRunning));
+            OnPropertyChanged(nameof(ServerButtonText));
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "局域网 AI 自检失败");
+            SelfTestSummary = $"自检失败：{ex.Message}";
+        }
+        finally
+        {
+            IsSelfTesting = false;
+        }
+    }
+
     [RelayCommand]
     private void SaveSettings()
     {
@@ -270,4 +314,7 @@ public partial class LanAiViewModel : ObservableObject
 
     partial void OnIsScanningPeersChanged(bool value)
         => ScanPeersCommand.NotifyCanExecuteChanged();
+
+    partial void OnIsSelfTestingChanged(bool value)
+        => RunSelfTestCommand.NotifyCanExecuteChanged();
 }

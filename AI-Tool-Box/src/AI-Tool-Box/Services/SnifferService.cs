@@ -1,9 +1,10 @@
-using AI_Tool_Box.Controls;
+﻿using AI_Tool_Box.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Serilog;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -40,6 +41,9 @@ public sealed class SnifferService : ISnifferService, IDisposable
         "content.js"       // 3: IDM 原版，DOM 观察 + 多视频站指纹 + [opcode] port 上报
     };
 
+    private readonly HlsDownloadService _hls;
+    private sealed record DownloadContext(CoreWebView2 Core, Uri Origin, IReadOnlyDictionary<string, string> Headers);
+    private readonly ConcurrentDictionary<string, DownloadContext> _requestContexts = new();
     private readonly ILogger _logger;
     private readonly IWebShellService _webShell;
     private readonly DispatcherQueue _dispatcher;
@@ -49,8 +53,35 @@ public sealed class SnifferService : ISnifferService, IDisposable
     private readonly Dictionary<string, int> _titleCounters = new(StringComparer.OrdinalIgnoreCase);
     // UseCookies=false：Cookie 由我们从 WebView2 CookieManager 手动注入（同一浏览器会话），
     // 否则站点防盗链/鉴权会因缺少 Cookie 而下载失败（用户需求 2）。
-    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.All })
-    { Timeout = TimeSpan.FromMinutes(5) };
+    // 连接池调优（修复 m3u8 分片下载"下一半报 SSL connection error"、速度慢）：
+    //  - MaxConnectionsPerServer：放开单主机连接数上限，保证高并发分片不会被连接池排队拖慢。
+    //  - PooledConnectionLifetime / IdleTimeout：及时淘汰旧连接，避免复用到已被服务端 keep-alive
+    //    关闭的连接（典型现象就是分片下载到一半抛 "SSL connection could not be established" /
+    //    "接收到的流意外结束（unexpected EOF）"）；短存活反而比长复用更稳定。
+    //  - ConnectTimeout：握手超时快速失败，交给上层重试，而不是让单个分片挂满整个超时窗口。
+    private readonly HttpClient _http = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = true,
+            UseCookies = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            MaxConnectionsPerServer = 256,
+            EnableMultipleHttp2Connections = true,
+            ConnectTimeout = TimeSpan.FromSeconds(20),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
+            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(15),
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests
+        };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
+    }
+
+    /// <summary>记录每个下载任务对应的取消源，供"右键删除任务"中断进行中的下载。</summary>
+    private readonly ConcurrentDictionary<SnifferDownloadTask, CancellationTokenSource> _downloadCts = new();
     private readonly SnifferBridgeHost _bridgeHost;
 
     /// <summary>下载请求默认 UA（与 WebView2 内核一致，避免部分站点按 UA 拦截）。</summary>
@@ -79,8 +110,9 @@ public sealed class SnifferService : ISnifferService, IDisposable
     /// <inheritdoc/>
     public event EventHandler? OpenSnifferRequested;
 
-    public SnifferService(ILogger logger, IWebShellService webShell, DispatcherQueue dispatcher)
+    public SnifferService(ILogger logger, IWebShellService webShell, DispatcherQueue dispatcher, HlsDownloadService hls)
     {
+        _hls = hls;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _webShell = webShell ?? throw new ArgumentNullException(nameof(webShell));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -387,6 +419,18 @@ public sealed class SnifferService : ISnifferService, IDisposable
         return null;
     }
 
+    private void CaptureRequestContext(CoreWebView2 core, CoreWebView2WebResourceRequest request)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in new[] { "Referer", "Origin", "User-Agent", "Authorization" })
+        {
+            if (request.Headers.Contains(name)) headers[name] = request.Headers.GetHeader(name);
+        }
+        if (!headers.ContainsKey("User-Agent")) headers["User-Agent"] = core.Settings.UserAgent;
+        if (_requestContexts.Count > 2000) _requestContexts.Clear();
+        _requestContexts[request.Uri] = new DownloadContext(core, new Uri(request.Uri), headers);
+    }
+
     private void OnWebResourceRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
     {
         try
@@ -398,6 +442,7 @@ public sealed class SnifferService : ISnifferService, IDisposable
             if (ext.Equals("ts", StringComparison.OrdinalIgnoreCase)) return;
             var kind = ClassifyMimeOrUrl(uri, mediaType: string.Empty);
             if (kind == SnifferResourceKind.Unknown) return;
+            CaptureRequestContext(sender, args.Request!);
             var pageUrl = sender.Source ?? string.Empty;
             string mime = args.Request?.Headers?.GetHeader("Accept") ?? string.Empty;
             // WebResourceRequested 阶段尚未拿到 Content-Length，记 0
@@ -421,6 +466,7 @@ public sealed class SnifferService : ISnifferService, IDisposable
             try { lengthText = args.Response?.Headers?.GetHeader("Content-Length") ?? string.Empty; } catch { }
             var kind = ClassifyMimeOrUrl(uri, mediaType, disposition);
             if (kind == SnifferResourceKind.Unknown) return;
+            CaptureRequestContext(sender, args.Request!);
             ClassifyByUrl(uri, out var ext);
             if (ext.Equals("ts", StringComparison.OrdinalIgnoreCase)) return; // 分片刷屏
             long size = long.TryParse(lengthText, out var l) ? l : 0;
@@ -610,12 +656,34 @@ public sealed class SnifferService : ISnifferService, IDisposable
         }
     }
 
+    /// <summary>
+    /// 规范化 URL 作为去重键（用户需求 3）：忽略 fragment、统一协议/主机大小写、去掉默认端口、
+    /// 排序查询参数。这样同一资源因 #fragment、?a=1&amp;b=2 与 ?b=2&amp;a=1、HTTP/HTTPS 大小写等
+    /// 差异不会在列表里重复出现。原始 URL 仍保留用于展示与下载。
+    /// </summary>
+    internal static string NormalizeUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url ?? string.Empty;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return url.Trim();
+        var sb = new StringBuilder();
+        sb.Append(uri.Scheme.ToLowerInvariant()).Append("://").Append(uri.Host.ToLowerInvariant());
+        if (!uri.IsDefaultPort) sb.Append(':').Append(uri.Port);
+        sb.Append(uri.AbsolutePath);
+        if (!string.IsNullOrEmpty(uri.Query))
+        {
+            var pairs = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+            Array.Sort(pairs, StringComparer.Ordinal);
+            sb.Append('?').Append(string.Join("&", pairs));
+        }
+        return sb.ToString();
+    }
+
     private bool AddResource(string url, SnifferResourceKind kind, string title, string mime, long size, string pageUrl,
         string? tagHint = null, string? origin = null, string? headersSummary = null)
     {
         lock (_lock)
         {
-            if (!_seenUrls.Add(url)) return false;
+            if (!_seenUrls.Add(NormalizeUrl(url))) return false;
         }
 
         // ===== 用户需求 1：显示名 = 网页标题（而非原始 URL 文件名）=====
@@ -924,19 +992,56 @@ public sealed class SnifferService : ISnifferService, IDisposable
     }
 
     /// <summary>带正确请求头的 GET（仅读响应头，不缓冲正文）。</summary>
-    private async Task<HttpResponseMessage> SendWithHeadersAsync(string url, string? referer)
+    private async Task<HttpResponseMessage> SendWithHeadersAsync(string url, string? referer, CancellationToken ct = default)
     {
         var req = await BuildDownloadRequestAsync(url, referer);
-        return await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+        return await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    /// <summary>
+    /// 带重试的 GET（修复 m3u8 分片下载不稳定）：网络抖动 / TLS 握手失败 / 5xx / 超时等
+    /// 瞬时错误自动重试，指数退避。仅对可安全重放的 GET 生效；4xx 视为确定性错误不重试。
+    /// </summary>
+    private async Task<HttpResponseMessage> SendWithRetryAsync(string url, string? referer, int attempts, CancellationToken ct)
+    {
+        Exception? last = null;
+        for (var i = 0; i < attempts; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var resp = await SendWithHeadersAsync(url, referer, ct);
+                if ((int)resp.StatusCode >= 500 && i < attempts - 1)
+                {
+                    resp.Dispose();
+                    last = new HttpRequestException($"HTTP {(int)resp.StatusCode}");
+                }
+                else
+                {
+                    return resp;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+            _logger.Warning("请求失败，将在第 {N} 次重试：{Url} — {Msg}", i + 2, url, last?.Message);
+            try { await Task.Delay(200 * (i + 1), ct); } catch (OperationCanceledException) { throw; }
+        }
+        throw new HttpRequestException($"请求重试 {attempts} 次后仍失败：{url}", last);
     }
 
     /// <summary>带正确请求头读取文本（m3u8 清单等）；失败时带上 HTTP 状态码与 URL，便于界面显示。</summary>
-    private async Task<string> FetchStringAsync(string url, string? referer)
+    private async Task<string> FetchStringAsync(string url, string? referer, CancellationToken ct = default)
     {
-        using var resp = await SendWithHeadersAsync(url, referer);
+        using var resp = await SendWithRetryAsync(url, referer, 3, ct);
         if (!resp.IsSuccessStatusCode)
             throw new HttpRequestException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}：{url}", null, resp.StatusCode);
-        return await resp.Content.ReadAsStringAsync();
+        return await resp.Content.ReadAsStringAsync(ct);
     }
 
     /// <summary>同名文件自动追加 (1)、(2)… 避免覆盖。</summary>
@@ -970,21 +1075,28 @@ public sealed class SnifferService : ISnifferService, IDisposable
             Status = "初始化…"
         };
         _dispatcher.TryEnqueue(() => Downloads.Insert(0, task));
+        using var cts = new CancellationTokenSource();
+        _downloadCts[task] = cts;
         try
         {
             if (item.Kind == SnifferResourceKind.M3u8)
             {
-                await DownloadM3u8Async(task, dir, Math.Max(1, m3u8Concurrency));
+                await DownloadM3u8Async(task, dir, Math.Max(1, m3u8Concurrency), cts.Token);
             }
             else
             {
-                await DownloadSingleFileAsync(task, dir);
+                await DownloadSingleFileAsync(task, dir, cts.Token);
             }
             UpdateTask(task, () =>
             {
                 task.IsCompleted = true;
-                task.Status = "完成";
+                if (item.Kind != SnifferResourceKind.M3u8) task.Status = "完成";
             });
+        }
+        catch (OperationCanceledException)
+        {
+            // 用户右键删除任务 → 主动取消，不作为"失败"展示
+            UpdateTask(task, () => task.Status = "已取消");
         }
         catch (Exception ex)
         {
@@ -995,7 +1107,35 @@ public sealed class SnifferService : ISnifferService, IDisposable
                 task.Status = $"失败：{ex.Message}";
             });
         }
+        finally
+        {
+            _downloadCts.TryRemove(task, out _);
+        }
         return task;
+    }
+
+    /// <inheritdoc/>
+    public void RemoveDownload(SnifferDownloadTask task)
+    {
+        if (task is null) return;
+        if (_downloadCts.TryGetValue(task, out var cts))
+        {
+            try { cts.Cancel(); } catch { /* 已结束 */ }
+        }
+        _dispatcher.TryEnqueue(() => Downloads.Remove(task));
+    }
+
+    /// <inheritdoc/>
+    public void ClearFinishedDownloads()
+    {
+        _dispatcher.TryEnqueue(() =>
+        {
+            for (var i = Downloads.Count - 1; i >= 0; i--)
+            {
+                var t = Downloads[i];
+                if (t.IsCompleted || t.IsFailed) Downloads.RemoveAt(i);
+            }
+        });
     }
 
     /// <summary>
@@ -1015,13 +1155,13 @@ public sealed class SnifferService : ISnifferService, IDisposable
         _dispatcher.TryEnqueue(() => action());
     }
 
-    private async Task DownloadSingleFileAsync(SnifferDownloadTask task, string dir)
+    private async Task DownloadSingleFileAsync(SnifferDownloadTask task, string dir, CancellationToken ct)
     {
         var name = SanitizeFileName(task.Title);
         if (string.IsNullOrWhiteSpace(name) || name.Length < 2) name = "download_" + Guid.NewGuid().ToString("N")[..8];
         var path = EnsureUniquePath(dir, name);
         UpdateTask(task, () => task.Status = "下载中…");
-        using var resp = await SendWithHeadersAsync(task.Url, task.Referer);
+        using var resp = await SendWithRetryAsync(task.Url, task.Referer, 3, ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"下载失败（HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}）：{task.Url}");
         var contentLength = resp.Content.Headers.ContentLength ?? 0;
@@ -1034,11 +1174,11 @@ public sealed class SnifferService : ISnifferService, IDisposable
         await using (var fs = File.Create(path))
         {
             var buf = new byte[64 * 1024];
-            var stream = await resp.Content.ReadAsStreamAsync();
+            var stream = await resp.Content.ReadAsStreamAsync(ct);
             int n;
-            while ((n = await stream.ReadAsync(buf, 0, buf.Length)) > 0)
+            while ((n = await stream.ReadAsync(buf, 0, buf.Length, ct)) > 0)
             {
-                await fs.WriteAsync(buf, 0, n);
+                await fs.WriteAsync(buf, 0, n, ct);
                 total += n;
                 var received = total;
                 UpdateTask(task, () =>
@@ -1056,389 +1196,69 @@ public sealed class SnifferService : ISnifferService, IDisposable
         });
     }
 
-    private async Task DownloadM3u8Async(SnifferDownloadTask task, string dir, int concurrency)
+    private sealed class ImmediateProgress<T>(Action<T> report) : IProgress<T>
     {
-        UpdateTask(task, () => task.Status = "解析 m3u8…");
-        var referer = task.Referer;
-        var manifest = await FetchStringAsync(task.Url, referer);
-        var baseUri = new Uri(task.Url);
+        public void Report(T value) => report(value);
+    }
 
-        // Master playlist（#EXT-X-STREAM-INF）：取最高带宽的子 playlist 递归解析为媒体分片
-        if (manifest.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal))
+    private async Task DownloadM3u8Async(SnifferDownloadTask task, string dir, int concurrency, CancellationToken ct)
+    {
+        UpdateTask(task, () => task.Status = "解析 HLS 清单…");
+        _requestContexts.TryGetValue(task.Url, out var context);
+        // 固定来源浏览器，后台切换活动页不会更换下载会话。
+        var core = context?.Core ?? _attachedCwv;
+        var root = new Uri(task.Url);
+        var rootHeaders = context?.Headers ?? new Dictionary<string, string>
         {
-            UpdateTask(task, () => task.Status = "检测到 Master Playlist，选择子清单…");
-            var mediaUrl = PickBestMediaManifest(manifest, baseUri);
-            if (string.IsNullOrEmpty(mediaUrl)) throw new InvalidOperationException("Master Playlist 未解析到可用子清单");
-            _logger.Information("Master Playlist → 子清单：{Url}", mediaUrl);
-            manifest = await FetchStringAsync(mediaUrl, referer);
-            baseUri = new Uri(mediaUrl);
-        }
-
-        // 解析下载单元（普通分片 + fMP4 初始化段 #EXT-X-MAP，按清单出现顺序排列）
-        var parts = ParseM3u8Parts(manifest, baseUri, out var keyInfo);
-        if (parts.Count == 0) throw new InvalidOperationException("m3u8 未解析到任何分片");
-        bool hasInit = parts.Any(p => p.IsInitSegment);
-
-        // 解析加密密钥（参考 M3u8Downloader_H CryptM3uDownloader.BeforeDownload + M3uKeyInfoHelper）
-        if (keyInfo is not null && keyInfo.KeyBytes is null && !keyInfo.Method.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+            ["Referer"] = task.Referer,
+            ["User-Agent"] = DefaultUserAgent
+        };
+        var stem = Path.GetFileNameWithoutExtension(SanitizeFileName(task.Title));
+        if (string.IsNullOrWhiteSpace(stem)) stem = "download_" + Guid.NewGuid().ToString("N")[..8];
+        var progress = new ImmediateProgress<HlsProgress>(value => UpdateTask(task, () =>
         {
-            UpdateTask(task, () => task.Status = "获取加密密钥…");
-            await ResolveM3u8KeyAsync(keyInfo, baseUri, referer);
-            if (keyInfo.IsEncrypted)
-                _logger.Information("m3u8 密钥已就绪：{Method}, key(base64)={B64}, iv={Iv}",
-                    keyInfo.Method, Convert.ToBase64String(keyInfo.KeyBytes!), keyInfo.IV is null ? "(默认全0)" : Convert.ToHexString(keyInfo.IV));
-            else
-                _logger.Warning("m3u8 密钥解析失败（{Method}），将按未加密数据拼接", keyInfo.Method);
-        }
-
-        // 输出文件名：含 fMP4 初始化段 → .mp4；否则 .ts。
-        // 原来直接沿用网页标题（常以 .m3u8 结尾）导致输出文件扩展名错误、播放器不识别。
-        var title = SanitizeFileName(task.Title);
-        title = Path.GetFileNameWithoutExtension(title);
-        if (string.IsNullOrWhiteSpace(title)) title = "download_" + Guid.NewGuid().ToString("N")[..8];
-        title += hasInit ? ".mp4" : ".ts";
-        var outputPath = EnsureUniquePath(dir, title);
-        UpdateTask(task, () => task.LocalPath = outputPath);
-
-        // 临时分片目录
-        var segDir = Path.Combine(dir, $"__seg_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(segDir);
-        try
+            if (task.IsCompleted || task.IsFailed) return;
+            task.Status = value.Status;
+            task.ReceivedBytes = Math.Max(task.ReceivedBytes, value.Bytes);
+            task.TotalBytes = 0;
+            task.Progress = value.Total > 0 ? Math.Max(task.Progress, Math.Min(.99, (double)value.Completed / value.Total)) : 0;
+        }));
+        var result = await _hls.DownloadAsync(root, Path.Combine(dir, stem), concurrency, HeadersAsync, progress, ct);
+        UpdateTask(task, () =>
         {
-            UpdateTask(task, () => task.Status = $"下载分片（并发 {concurrency}，共 {parts.Count}）…");
+            task.LocalPath = result.Path;
+            task.ReceivedBytes = result.Bytes;
+            task.TotalBytes = result.Bytes;
+            task.Progress = 1;
+            task.Status = result.LiveSnapshot ? "完成（直播当前快照，不是完整点播）" : "完成";
+        });
 
-            // 首错即取消：SemaphoreSlim + Task.WhenAll 默认会抛出第一个异常，但其它分片仍在跑，
-            // 这里用 CancellationTokenSource 在首个失败时 Cancel，及时停止剩余请求。
-            using var cts = new CancellationTokenSource();
-            var token = cts.Token;
-            var sem = new SemaphoreSlim(concurrency, concurrency);
-            // TotalBytes/ReceivedBytes 改为"累计已写入字节数"（原来用分片计数会误导 UI）；
-            // Progress 仍按已完成分片数 / 总分片数 计算。
-            long totalBytes = 0;
-            int done = 0;
-            Exception? firstError = null;
-
-            var tasks = new List<Task<(int order, string file)>>(parts.Count);
-            foreach (var part in parts)
+        async Task<IReadOnlyDictionary<string, string>> HeadersAsync(Uri target, CancellationToken token)
+        {
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            { ["Accept"] = "*/*" };
+            foreach (var pair in rootHeaders)
             {
-                var p = part;
-                tasks.Add(Task.Run(async () =>
+                // Origin 表示原网页来源，应保留到媒体 CDN；只有授权凭据不跨域继承。
+                if (pair.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+                    && target.GetLeftPart(UriPartial.Authority) != root.GetLeftPart(UriPartial.Authority)) continue;
+                if (!string.IsNullOrWhiteSpace(pair.Value)) headers[pair.Key] = pair.Value;
+            }
+            if (_requestContexts.TryGetValue(target.AbsoluteUri, out var specific))
+                foreach (var pair in specific.Headers) headers[pair.Key] = pair.Value;
+            if (core is not null)
+            {
+                var source = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!_dispatcher.TryEnqueue(async () =>
                 {
-                    await sem.WaitAsync(token);
-                    try
-                    {
-                        var segPath = Path.Combine(segDir, $"{p.Order:000000}.part");
-                        using var resp = await SendWithHeadersAsync(p.Url, referer);
-                        if (!resp.IsSuccessStatusCode)
-                            throw new InvalidOperationException(
-                                $"{(p.IsInitSegment ? "初始化段" : "分片")} {p.Order} 下载失败（HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}）：{p.Url}");
-
-                        long written;
-                        if (p.IsInitSegment)
-                        {
-                            // fMP4 初始化段按 HLS 规范不加密，原样写入；合并时排在其后续媒体分片之前
-                            var bytes = await resp.Content.ReadAsByteArrayAsync(token);
-                            await File.WriteAllBytesAsync(segPath, bytes, token);
-                            written = bytes.LongLength;
-                        }
-                        else if (keyInfo is { IsEncrypted: true })
-                        {
-                            // 加密分片：整块读入 → AES-CBC/PKCS7 解密（参考 CryptM3uDownloader.HandleData + CryptExtensions.AesDecrypt）
-                            var cipher = await resp.Content.ReadAsByteArrayAsync(token);
-                            byte[] plain;
-                            try
-                            {
-                                plain = AesDecryptCore(cipher, keyInfo.KeyBytes!, keyInfo.IV);
-                            }
-                            catch (CryptographicException ex)
-                            {
-                                throw new InvalidOperationException($"分片 {p.Order} 解密失败（请确认 KEY/IV 是否正确）：{p.Url}", ex);
-                            }
-                            await File.WriteAllBytesAsync(segPath, plain, token);
-                            written = plain.LongLength;
-                        }
-                        else
-                        {
-                            await using (var fs = File.Create(segPath))
-                            {
-                                await (await resp.Content.ReadAsStreamAsync(token)).CopyToAsync(fs, token);
-                                written = fs.Length;
-                            }
-                        }
-
-                        Interlocked.Add(ref totalBytes, written);
-                        int completed = Interlocked.Increment(ref done);
-                        var snapBytes = Interlocked.Read(ref totalBytes);
-                        UpdateTask(task, () =>
-                        {
-                            task.ReceivedBytes = snapBytes;
-                            task.TotalBytes = snapBytes;
-                            task.Progress = (double)completed / parts.Count;
-                        });
-                        return (p.Order, segPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        // 记录首个错误并取消剩余分片（首个异常会被包装成可读信息抛出）
-                        Interlocked.CompareExchange(ref firstError, ex, null);
-                        cts.Cancel();
-                        throw;
-                    }
-                    finally
-                    {
-                        sem.Release();
-                    }
-                }));
+                    try { source.TrySetResult(await BuildCookieHeaderAsync(core, target.AbsoluteUri)); }
+                    catch (Exception ex) { source.TrySetException(ex); }
+                })) throw new OperationCanceledException("来源浏览器已关闭，无法读取下载会话。");
+                var cookie = await source.Task.WaitAsync(token).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(cookie)) headers["Cookie"] = cookie;
             }
-
-            try
-            {
-                await Task.WhenAll(tasks);
-            }
-            catch (Exception) when (firstError is not null)
-            {
-                throw new InvalidOperationException($"m3u8 分片下载失败：{firstError.Message}", firstError);
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"m3u8 分片下载失败：{ex.Message}", ex);
-            }
-
-            var files = tasks.Select(t => t.Result).OrderBy(f => f.order).ToList();
-
-            UpdateTask(task, () => task.Status = "合并分片…");
-            await using (var output = File.Create(outputPath))
-            {
-                foreach (var (_, file) in files)
-                {
-                    if (!File.Exists(file)) continue;
-                    await using var fs = File.OpenRead(file);
-                    await fs.CopyToAsync(output);
-                }
-            }
-            // 基础校验：合并结果不能为空
-            if (new FileInfo(outputPath).Length == 0)
-                throw new InvalidOperationException("合并结果为空");
-            UpdateTask(task, () => task.Progress = 1.0);
+            return headers;
         }
-        finally
-        {
-            try { Directory.Delete(segDir, recursive: true); } catch { }
-        }
-    }
-
-    /// <summary>m3u8 加密信息（参考 M3u8Downloader_H 的 M3UKeyInfo/M3uKeyInfoHelper）。</summary>
-    internal sealed class M3u8KeyInfo
-    {
-        /// <summary>加密方法（AES-128/AES-192/AES-256/NONE）。</summary>
-        public string Method { get; set; } = "AES-128";
-        public string Uri { get; set; } = string.Empty;
-        public byte[]? IV { get; set; }
-        /// <summary>解析后的密钥字节（AES-128 = 16 字节）。</summary>
-        public byte[]? KeyBytes { get; set; }
-        public bool IsEncrypted => !Method.Equals("NONE", StringComparison.OrdinalIgnoreCase) && KeyBytes is { Length: > 0 };
-    }
-
-    /// <summary>
-    /// 下载并解析 m3u8 加密密钥（参考 M3u8Downloader_H：CryptM3uDownloader.BeforeDownload 的拉取逻辑
-    /// + M3uKeyInfoHelper.TryParseKey 的 长度/编码 判定规则）。
-    /// AES-128: 16 字节原始 或 24 字符 Base64；AES-192: 24/32；AES-256: 32/44。
-    /// </summary>
-    private async Task ResolveM3u8KeyAsync(M3u8KeyInfo key, Uri baseUri, string? referer)
-    {
-        if (string.IsNullOrEmpty(key.Uri)) throw new InvalidDataException("m3u8 声明了加密但缺少 KEY URI");
-        // KEY URI 相对路径 → 绝对化（支持本地 file://）
-        var keyUri = new Uri(baseUri, key.Uri);
-        byte[] raw;
-        if (keyUri.IsFile)
-        {
-            raw = await File.ReadAllBytesAsync(keyUri.OriginalString);
-        }
-        else
-        {
-            using var resp = await SendWithHeadersAsync(keyUri.AbsoluteUri, referer);
-            if (!resp.IsSuccessStatusCode)
-                throw new InvalidOperationException(
-                    $"获取 m3u8 密钥失败（HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}）：{keyUri.AbsoluteUri}");
-            raw = await resp.Content.ReadAsByteArrayAsync();
-        }
-        key.KeyBytes = ParseKeyBytes(key.Method, raw);
-    }
-
-    /// <summary>
-    /// 按加密方法把原始 key 字节规范化（M3uKeyInfoHelper.TryParseKey 等价实现，但判定更宽松）。
-    /// 规则：先按原始密钥字节（AES-128=16 / AES-192=24 / AES-256=32）直接使用；
-    /// 否则去掉首尾空白后按 Base64 解码，若解码结果长度也是 16/24/32 则接受；
-    /// 两者都不满足才抛出带明确中文说明的异常（原实现仅做长度相等判断，长度不符时
-    /// 会直接抛 InvalidCastException 且信息不清晰）。
-    /// </summary>
-    internal static byte[] ParseKeyBytes(string method, byte[] data)
-    {
-        if (data is { Length: > 0 })
-        {
-            // 1) 原始密钥字节
-            if (data.Length is 16 or 24 or 32) return data;
-
-            // 2) 文本形式（Base64）：先去首尾空白再解码
-            try
-            {
-                var text = Encoding.UTF8.GetString(data).Trim();
-                if (text.Length > 0)
-                {
-                    var decoded = Convert.FromBase64String(text);
-                    if (decoded.Length is 16 or 24 or 32) return decoded;
-                }
-            }
-            catch (FormatException)
-            {
-                // 不是合法 Base64，落到下面统一报错
-            }
-        }
-        throw new InvalidDataException(
-            $"无法解析的密钥（{method}，{data.Length} 字节）：既不是 16/24/32 字节的原始密钥，也不是可解码的 Base64");
-    }
-
-    /// <summary>AES-CBC/PKCS7 解密（等价 CryptExtensions.AesDecrypt；IV 为空时用 16 字节全 0）。</summary>
-    internal static byte[] AesDecryptCore(byte[] content, byte[] aesKey, byte[]? aesIv)
-    {
-        using Aes aes = Aes.Create();
-        aes.Padding = PaddingMode.PKCS7;
-        aes.Mode = CipherMode.CBC;
-        aes.Key = aesKey;
-        aes.IV = aesIv ?? new byte[16];
-        using var dec = aes.CreateDecryptor(aes.Key, aes.IV);
-        return dec.TransformFinalBlock(content, 0, content.Length);
-    }
-
-    /// <summary>Master Playlist：选 BANDWIDTH 最高的子媒体清单（等价 MediaManifestAttributeReader 的选取意图）。</summary>
-    internal static string? PickBestMediaManifest(string manifest, Uri baseUri)
-    {
-        string? best = null;
-        long bestBw = -1;
-        var lines = manifest.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        for (int i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i];
-            if (!line.StartsWith("#EXT-X-STREAM-INF", StringComparison.Ordinal)) continue;
-            var bw = 0L;
-            var mBw = Regex.Match(line, "BANDWIDTH=(\\d+)", RegexOptions.IgnoreCase);
-            if (mBw.Success) long.TryParse(mBw.Groups[1].Value, out bw);
-            // 子清单 URL 在 STREAM-INF 的下一行
-            for (int j = i + 1; j < lines.Length; j++)
-            {
-                var candidate = lines[j];
-                if (candidate.StartsWith("#")) continue;
-                if (bw > bestBw)
-                {
-                    bestBw = bw;
-                    best = candidate;
-                }
-                break;
-            }
-        }
-        if (string.IsNullOrWhiteSpace(best)) return null;
-        try { return new Uri(baseUri, best).AbsoluteUri; } catch { return best; }
-    }
-
-    /// <summary>m3u8 下载单元：普通媒体分片，或 fMP4 初始化段（#EXT-X-MAP）。按清单出现顺序排序。</summary>
-    internal sealed class M3u8Part
-    {
-        public string Url { get; init; } = string.Empty;
-        /// <summary>是否为 #EXT-X-MAP 初始化段（按 HLS 规范不加密，须排在其后续媒体分片之前）。</summary>
-        public bool IsInitSegment { get; init; }
-        /// <summary>#EXT-X-BYTERANGE（当前暂不支持 Range 下载，仅记录备用）。</summary>
-        public string? ByteRange { get; init; }
-        /// <summary>清单中出现顺序，用于合并排序。</summary>
-        public int Order { get; init; }
-    }
-
-    /// <summary>
-    /// 解析 m3u8，返回按出现顺序排列的下载单元（含 #EXT-X-MAP 初始化段）。
-    /// 参考 M3u8Downloader_H：MapAttributeReader 解析 #EXT-X-MAP 的 URI + BYTERANGE；
-    /// M3uFileInfoExtension 在生成合并清单时把 MAP 写在媒体分片之前——fMP4 播放必需。
-    /// 说明：#EXT-X-BYTERANGE 目前仅记录、不用于下载（Range 请求暂未支持），
-    ///       但分片 URL 仍按行读取，不会因此错位。
-    /// </summary>
-    internal static List<M3u8Part> ParseM3u8Parts(string manifest, Uri baseUri, out M3u8KeyInfo? key)
-    {
-        var parts = new List<M3u8Part>();
-        key = null;
-        int order = 0;
-        var lines = manifest.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var line in lines)
-        {
-            if (line.StartsWith("#EXT-X-KEY", StringComparison.Ordinal))
-            {
-                // #EXT-X-KEY:METHOD=AES-128,URI="https://...",IV=0x...
-                var mMethod = Regex.Match(line, "METHOD=([A-Za-z0-9-]+)");
-                if (mMethod.Success)
-                {
-                    var method = mMethod.Groups[1].Value.ToUpperInvariant();
-                    if (method == "NONE")
-                    {
-                        // METHOD=NONE：分片未加密，丢弃之前的 key
-                        key = null;
-                        continue;
-                    }
-                    key ??= new M3u8KeyInfo();
-                    key.Method = method;
-                }
-                var mUri = Regex.Match(line, "URI=\"([^\"]+)\"");
-                if (mUri.Success)
-                {
-                    key ??= new M3u8KeyInfo();
-                    key.Uri = mUri.Groups[1].Value;
-                }
-                var mIv = Regex.Match(line, "IV=0x([0-9A-Fa-f]+)");
-                if (mIv.Success && key is not null)
-                {
-                    key.IV = Convert.FromHexString(mIv.Groups[1].Value.PadLeft(32, '0'));
-                }
-                continue;
-            }
-            if (line.StartsWith("#EXT-X-MAP", StringComparison.Ordinal))
-            {
-                // #EXT-X-MAP:URI="init.mp4"[,BYTERANGE="length@offset"]（fMP4 初始化段）
-                var mUri = Regex.Match(line, "URI=\"([^\"]+)\"");
-                if (mUri.Success)
-                {
-                    var mRange = Regex.Match(line, "BYTERANGE=\"([^\"]+)\"");
-                    parts.Add(new M3u8Part
-                    {
-                        Url = Absolutize(baseUri, mUri.Groups[1].Value),
-                        IsInitSegment = true,
-                        ByteRange = mRange.Success ? mRange.Groups[1].Value : null,
-                        Order = order++,
-                    });
-                }
-                continue;
-            }
-            if (line.StartsWith("#EXT-X-BYTERANGE", StringComparison.Ordinal))
-            {
-                // 分片级 Range 下载暂不支持：此处仅跳过（不影响分片 URL 按行解析，不会错位）
-                continue;
-            }
-            if (line.StartsWith("#")) continue;
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            parts.Add(new M3u8Part { Url = Absolutize(baseUri, line), Order = order++ });
-        }
-        return parts;
-    }
-
-    /// <summary>把（相对）URL 绝对化；失败时返回原串。</summary>
-    private static string Absolutize(Uri baseUri, string url)
-    {
-        try { return new Uri(baseUri, url).AbsoluteUri; } catch { return url; }
-    }
-
-    /// <summary>兼容旧调用：仅返回普通媒体分片 URL（不含 #EXT-X-MAP 初始化段）。</summary>
-    internal static List<string> ParseM3u8Segments(string manifest, Uri baseUri, out M3u8KeyInfo? key)
-    {
-        var parts = ParseM3u8Parts(manifest, baseUri, out key);
-        var list = new List<string>(parts.Count);
-        foreach (var p in parts)
-            if (!p.IsInitSegment) list.Add(p.Url);
-        return list;
     }
 
     internal static string SanitizeFileName(string name)

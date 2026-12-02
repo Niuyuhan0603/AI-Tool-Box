@@ -6,7 +6,7 @@ using Serilog;
 
 namespace AI_Tool_Box.Views;
 
-/// <summary>本地 Ollama 一键运行页：检测安装 / 启动 serve / 拉取与删除模型。</summary>
+/// <summary>本地 AI 推理页：上下文长度设置 / 预热与释放模型 / 模型列表 / 性能监测。</summary>
 public sealed partial class OllamaPage : Page
 {
     private readonly ILogger _logger;
@@ -25,7 +25,7 @@ public sealed partial class OllamaPage : Page
         DataContext = _viewModel;
 
         Loaded += OnLoaded;
-        _logger.Information("OllamaPage 已加载");
+        _logger.Information("本地 AI 推理页已加载");
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -36,14 +36,7 @@ public sealed partial class OllamaPage : Page
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "Ollama 页面初始化异常");
+            _logger.Error(ex, "本地 AI 推理页面初始化异常");
         }
-    }
-
-    /// <summary>删除列表中选中的模型。</summary>
-    private void OnDeleteSelectedClick(object sender, RoutedEventArgs e)
-    {
-        var model = ModelList.SelectedItem as string;
-        _viewModel.DeleteModelCommand.Execute(model);
     }
 }

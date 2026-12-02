@@ -161,10 +161,45 @@ const ATOMIC_WEIGHT = { H:1.008, C:12.011, N:14.007, O:15.999, S:32.06, P:30.974
 /* 常见价态（用于隐式补氢） */
 const VALENCE = { H:1, C:4, N:3, O:2, F:1, Cl:1, Br:1, I:1, S:2, P:3, B:3, Si:4 };
 
+/* 手动拼装时的成键上限（键级之和不得超过）：在 VALENCE 基础上允许 S/P 的扩展价态，
+   避免画 SO₃、H₃PO₄ 等合理结构时被误拦。碳最多 4 级键（单键 4 根 / 双键 2 根 / 三键 1 根…）。 */
+const MAX_BOND_ORDER = Object.assign({}, VALENCE, { S: 6, P: 5 });
+
 const ELEMENT_COLOR = {
   C:'#4C566A', H:'#E6EDF3', O:'#FF6B6B', N:'#6FA8FF', S:'#FFD166', P:'#FF9F45',
   F:'#69DB7C', Cl:'#63E6BE', Br:'#E599F7', I:'#B197FC', B:'#FFA8A8', Si:'#A9BCC9'
 };
+
+/* ==================== 3D 立体构象数据桥 ==================== */
+var threeDActive = false;
+var lastMol3dKey = '';
+
+/* 把当前结构（优先无机页的配合物，否则拼装分子）发给宿主做三维渲染 */
+function pushMol3d() {
+  if (!threeDActive) return;
+  const activeBtn = document.querySelector('#tabs button.active');
+  const tab = activeBtn ? activeBtn.dataset.tab : 'draw';
+  let payload;
+  if (tab === 'inorg' && typeof lastComplex !== 'undefined' && lastComplex) {
+    const iso = lastComplex.isomers[selectedComplexIdx] || lastComplex.isomers[0];
+    payload = { type: 'mol3d', kind: 'complex', metal: lastComplex.metal,
+      sites: lastComplex.geo.verts.map((v, i) => ({ ligand: iso.coloring[i], pos: v })) };
+  } else if (atoms.length > 0) {
+    const idx = new Map(atoms.map((a, i) => [a.id, i]));
+    const bs = [];
+    bonds.forEach(b => {
+      const A = idx.get(b.a), B = idx.get(b.b);
+      if (A !== undefined && B !== undefined) bs.push({ a: A, b: B, order: b.order });
+    });
+    payload = { type: 'mol3d', kind: 'builder', atoms: atoms.map(a => ({ el: a.el })), bonds: bs };
+  } else {
+    payload = { type: 'mol3d', kind: 'empty' };
+  }
+  const key = JSON.stringify(payload);
+  if (key === lastMol3dKey) return;
+  lastMol3dKey = key;
+  bridge(payload);
+}
 
 /* ==================== 页签切换 ==================== */
 const drawPane = document.getElementById('drawPane');
@@ -188,6 +223,7 @@ function switchTab(name) {
   if (build) { resizeCanvas(); drawBuilder(); }
   else if (inorg) { resizeInorgCanvas(); if (lastComplex) drawComplexView(); }
   else render(lastSmiles);
+  pushMol3d();
 }
 tabDraw.addEventListener('click', () => switchTab('draw'));
 tabBuild.addEventListener('click', () => switchTab('build'));
@@ -392,6 +428,29 @@ let pendingBondAtom = 0;
 let dragging = null;
 let selectedBond = null;
 
+/* ============ 价键校验：原子能接的键级是有限的（如碳 ≤ 4） ============ */
+function maxBondOrder(el) { return MAX_BOND_ORDER[el] || 0; }
+
+/* 某原子已用掉的键级之和（可排除某根键，用于「改键级」时替换旧值） */
+function usedBondOrder(atomId, excludeBond) {
+  return bonds.reduce((s, b) =>
+    (b !== excludeBond && (b.a === atomId || b.b === atomId)) ? s + b.order : s, 0);
+}
+
+/* 检查在 aId、bId 之间新增 / 修改为 order 级键后，两端是否都未超出价键上限 */
+function canBond(aId, bId, order, excludeBond) {
+  const a = atoms.find(x => x.id === aId), b = atoms.find(x => x.id === bId);
+  if (!a || !b) return { ok: false, reason: '原子不存在。' };
+  const ca = maxBondOrder(a.el), cb = maxBondOrder(b.el);
+  const ua = usedBondOrder(aId, excludeBond) + order;
+  const ub = usedBondOrder(bId, excludeBond) + order;
+  if (ua > ca) return { ok: false, reason: a.el + ' 已用价键 ' + usedBondOrder(aId, excludeBond) +
+    '，最多 ' + ca + ' 级，无法再连 ' + order + ' 级键。' };
+  if (ub > cb) return { ok: false, reason: b.el + ' 已用价键 ' + usedBondOrder(bId, excludeBond) +
+    '，最多 ' + cb + ' 级，无法再连 ' + order + ' 级键。' };
+  return { ok: true };
+}
+
 const ELEMENTS = ['C','H','O','N','S','P','F','Cl','Br','I','B','Si'];
 const ORDERS = [{v:1,t:'单键'},{v:2,t:'双键'},{v:3,t:'三键'}];
 
@@ -493,6 +552,7 @@ function findBondAt(x, y) {
 }
 
 function drawBuilder() {
+  pushMol3d();
   const w = parseFloat(canvas.style.width || '0');
   const h = parseFloat(canvas.style.height || '0');
   ctx.clearRect(0, 0, w, h);
@@ -604,6 +664,13 @@ canvas.addEventListener('pointerdown', ev => {
     } else {
       const exists = bonds.find(b =>
         (b.a === pendingBondAtom && b.b === atom.id) || (b.a === atom.id && b.b === pendingBondAtom));
+      const chk = canBond(pendingBondAtom, atom.id, currentOrder, exists);
+      if (!chk.ok) {
+        pendingBondAtom = 0;
+        drawBuilder();
+        updateReport('<div class="warn">无法连键：' + chk.reason + '</div>');
+        return;
+      }
       if (exists) exists.order = currentOrder;
       else bonds.push({ a: pendingBondAtom, b: atom.id, order: currentOrder });
       pendingBondAtom = 0;
@@ -692,6 +759,8 @@ function setOrder(v) {
   currentOrder = v;
   syncOrderChips();
   if (selectedBond) {
+    const chk = canBond(selectedBond.a, selectedBond.b, v, selectedBond);
+    if (!chk.ok) { updateReport('<div class="warn">无法改键级：' + chk.reason + '</div>'); return; }
     selectedBond.order = v;
     drawBuilder(); updateReport();
     return;
@@ -700,6 +769,8 @@ function setOrder(v) {
   if (pendingBondAtom) {
     const partner = bonds.find(b => b.a === pendingBondAtom || b.b === pendingBondAtom);
     if (partner && selectedAtomId && (partner.a === selectedAtomId || partner.b === selectedAtomId)) {
+      const chk = canBond(partner.a, partner.b, v, partner);
+      if (!chk.ok) { updateReport('<div class="warn">无法改键级：' + chk.reason + '</div>'); return; }
       partner.order = v;
       drawBuilder(); updateReport();
     }
@@ -1647,6 +1718,7 @@ function drawComplexView() {
     metal: lastComplex.metal, geo: lastComplex.geo,
     coloring: iso.coloring, ligands: lastComplex.ligands
   }, true);
+  pushMol3d();
 }
 
 function renderComplexReport() {
@@ -1676,6 +1748,7 @@ function renderComplexReport() {
     el.onclick = () => {
       selectedComplexIdx = i;
       drawComplexView();
+      pushMol3d();
       inorgReport.querySelectorAll('.cx').forEach((x, k) => x.classList.toggle('sel', k === i));
     };
   });
@@ -1739,6 +1812,8 @@ if (window.chrome && window.chrome.webview) {
     if (msg.type === 'render') { switchTab('draw'); render(msg.smiles); }
     else if (msg.type === 'export-svg') bridge({ type: 'export', format: 'svg', data: exportSvg() });
     else if (msg.type === 'export-png') exportPng();
+    else if (msg.type === 'enable3d') { threeDActive = !!msg.on; if (threeDActive) { lastMol3dKey = ''; pushMol3d(); } }
+    else if (msg.type === 'graph') { lastMol3dKey = ''; pushMol3d(); }
   });
   window.chrome.webview.postMessage({ type: 'ready' });
 }

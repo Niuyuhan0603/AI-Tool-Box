@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BetterOffice Bridge</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: transparent; }
+  </style>
+</head>
+<body>
+<script>
+/*
+ * BetterOffice 桥接页（本文件由应用自带，只做转发，不含任何转换实现）。
+ *
+ * 约定：
+ *   同目录 betteroffice.js 需在加载后暴露——
+ *     window.BetterOffice.convertToHtml(arrayBuffer, ext)  -> Promise<string>    （HTML 片段）
+ *     window.BetterOffice.convertFromHtml(html, ext)       -> Promise<ArrayBuffer | Uint8Array>
+ *
+ * C# → JS：ExecuteScriptAsync 调用 window.__betterOfficeBridge.dispatch({ id, op, ext, dataBase64|html })
+ * JS → C#：chrome.webview.postMessage({ type:'ready'|'missing'|'result', ... })
+ */
+(function () {
+  'use strict';
+
+  function post(message) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(message);
+    }
+  }
+
+  function bytesFromBase64(base64) {
+    var binary = atob(base64 || '');
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function base64FromBytes(value) {
+    var bytes;
+    if (value instanceof ArrayBuffer) {
+      bytes = new Uint8Array(value);
+    } else if (value && value.buffer instanceof ArrayBuffer) {
+      bytes = new Uint8Array(value.buffer, value.byteOffset || 0, value.byteLength);
+    } else if (typeof value === 'string') {
+      // 允许 betteroffice.js 直接返回 Base64 字符串
+      return value;
+    } else {
+      throw new Error('convertFromHtml 返回值不是 ArrayBuffer / Uint8Array。');
+    }
+
+    var binary = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function fail(id, error) {
+    post({
+      type: 'result',
+      id: id,
+      ok: false,
+      error: String((error && error.message) || error || '未知错误'),
+    });
+  }
+
+  window.__betterOfficeBridge = {
+    dispatch: function (request) {
+      var id = request && request.id;
+      try {
+        var api = window.BetterOffice;
+        if (!api) {
+          throw new Error('betteroffice.js 未暴露 window.BetterOffice。');
+        }
+
+        if (request.op === 'toHtml') {
+          if (typeof api.convertToHtml !== 'function') {
+            throw new Error('window.BetterOffice.convertToHtml 不可用。');
+          }
+          var input = bytesFromBase64(request.dataBase64);
+          Promise.resolve(api.convertToHtml(input.buffer, request.ext))
+            .then(function (html) {
+              post({ type: 'result', id: id, ok: true, html: html == null ? '' : String(html) });
+            })
+            .catch(function (e) { fail(id, e); });
+          return;
+        }
+
+        if (request.op === 'fromHtml') {
+          if (typeof api.convertFromHtml !== 'function') {
+            throw new Error('window.BetterOffice.convertFromHtml 不可用。');
+          }
+          Promise.resolve(api.convertFromHtml(String(request.html || ''), request.ext))
+            .then(function (data) {
+              post({ type: 'result', id: id, ok: true, dataBase64: base64FromBytes(data) });
+            })
+            .catch(function (e) { fail(id, e); });
+          return;
+        }
+
+        throw new Error('未知操作：' + request.op);
+      } catch (e) {
+        fail(id, e);
+      }
+    },
+  };
+
+  // 加载同目录 betteroffice.js；存在即加载，不存在或加载失败会回传 missing（不伪造任何实现）。
+  var script = document.createElement('script');
+  script.src = 'betteroffice.js';
+  script.onload = function () {
+    post({
+      type: 'ready',
+      bridgeAvailable: !!(window.BetterOffice
+        && typeof window.BetterOffice.convertToHtml === 'function'
+        && typeof window.BetterOffice.convertFromHtml === 'function'),
+    });
+  };
+  script.onerror = function () {
+    post({ type: 'missing', file: 'betteroffice.js' });
+  };
+  document.head.appendChild(script);
+})();
+</script>
+</body>
+</html>

@@ -6,198 +6,382 @@
     xmlns:vm="using:AI_Tool_Box.ViewModels"
     xmlns:controls="using:Microsoft.UI.Xaml.Controls">
 
-    <Grid Padding="16" RowSpacing="12" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
-        <!-- Row 0: 操作栏（窗口过窄时可横向滚动，保证所有按钮可见） -->
-        <ScrollViewer Grid.Row="0"
-                      HorizontalScrollBarVisibility="Auto"
-                      HorizontalScrollMode="Enabled"
-                      VerticalScrollBarVisibility="Disabled"
-                      VerticalScrollMode="Disabled">
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Button Content="选择图片…"
-                        Click="OnPickImageClick"
-                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
-                <Button Content="识别 PDF…"
-                        Click="OnRecognizePdfClick"
-                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
-                        ToolTipService.ToolTip="选择 PDF 文件并使用 LiteParse2.0 提取全文文字"/>
+        <!-- 页面主体：仅保留预览区 + 结果区 + 状态栏（原有顶部工具条已全部收进悬浮球菜单） -->
+        <Grid x:Name="ContentGrid" Padding="16" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-                <TextBlock Text="识别语言：" VerticalAlignment="Center"/>
-                <ComboBox x:Name="LangBox"
-                          Width="330"
-                          PlaceholderText="加载中…（LiteParse2.0 引擎，固定 11 种常用语言：联合国 6 种工作语言 + 日/韩/德/葡）"
-                          ItemsSource="{x:Bind ViewModel.AvailableLanguages, Mode=OneWay}"
-                          SelectedItem="{x:Bind ViewModel.SelectedLanguage, Mode=TwoWay}"
-                          DisplayMemberPath="DisplayName">
-                    <ComboBox.ItemContainerStyle>
-                        <Style TargetType="ComboBoxItem">
-                            <Setter Property="IsEnabled" Value="True"/>
-                            <Setter Property="ToolTipService.ToolTip">
-                                <Setter.Value>
-                                    <Binding Path="Category"/>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ComboBox.ItemContainerStyle>
-                </ComboBox>
-                <Button Content="刷新语言"
-                        Command="{x:Bind ViewModel.LoadLanguagesCommand}"
-                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+            <!-- Row 0: 左预览 + 右结果 -->
+            <Grid Grid.Row="0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                <Button Content="开始识别"
-                        Style="{StaticResource AccentButtonStyle}"
-                        Command="{x:Bind ViewModel.RecognizeCommand}"/>
-                <Button Content="带格式识别"
-                        Command="{x:Bind ViewModel.RecognizeFormattedCommand}"
-                        ToolTipService.ToolTip="按字符坐标还原空格与缩进，适合文字清晰的截图 / 电脑界面截图 / 代码截图"/>
+                <!-- 左：图片预览 + 路径 -->
+                <Grid Grid.Column="0" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                <TextBlock Text="代码语言：" VerticalAlignment="Center"/>
-                <ComboBox x:Name="StyleBox"
-                          Width="300"
-                          ItemsSource="{x:Bind ViewModel.CodeStyles, Mode=OneWay}"
-                          SelectedItem="{x:Bind ViewModel.SelectedCodeStyle, Mode=TwoWay}"
-                          DisplayMemberPath="Name"
-                          ToolTipService.ToolTip="代码识别模式：按所选语言的最小缩进单元对齐缩进；普通文本模式按原样还原空格"/>
+                    <TextBlock Grid.Row="0" Text="{x:Bind ViewModel.SourceTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}"/>
 
-                <Button Content="复制结果"
-                        Command="{x:Bind ViewModel.CopyResultCommand}"/>
-                <Button Content="注入当前网页焦点框"
-                        Command="{x:Bind ViewModel.InjectToWebCommand}"/>
-                <ProgressRing Width="24" Height="24"
-                              Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
-                              IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
-                              VerticalAlignment="Center"/>
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Row 1: 左预览 + 右结果 -->
-        <Grid Grid.Row="1" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- 左：图片预览 + 路径 -->
-            <Grid Grid.Column="0" RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <TextBlock Grid.Row="0" Text="{x:Bind ViewModel.SourceTitle, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}"/>
-
-                <Border Grid.Row="1"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="8">
-                    <Grid>
-                        <!-- 图片预览（选择图片时显示） -->
-                        <Image Source="{x:Bind ViewModel.PreviewImage, Mode=OneWay}"
-                               Stretch="Uniform"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
-
-                        <!-- PDF 多页预览（选择 .pdf 时显示：可翻页 / 缩放 / 适应宽度 / 逐页识别） -->
-                        <Grid Visibility="{x:Bind ViewModel.IsPdf, Mode=OneWay}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
-
-                            <ScrollViewer Grid.Row="0"
-                                          Margin="0,0,0,6"
-                                          HorizontalScrollBarVisibility="Auto"
-                                          HorizontalScrollMode="Enabled"
-                                          VerticalScrollBarVisibility="Disabled"
-                                          VerticalScrollMode="Disabled">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Button Content="◀" ToolTipService.ToolTip="上一页"
-                                            Click="OnPdfPrevClick"
-                                            IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
-                                    <TextBlock x:Name="PdfPageIndicator"
-                                               Text="– / –"
-                                               MinWidth="70"
-                                               TextAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
-                                    <Button Content="▶" ToolTipService.ToolTip="下一页"
-                                            Click="OnPdfNextClick"
-                                            IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
-                                    <Rectangle Width="1" Height="24"
-                                               Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                               VerticalAlignment="Center"/>
-                                    <Button Content="＋" ToolTipService.ToolTip="放大" Padding="10,4" Click="OnPdfZoomInClick"/>
-                                    <Button Content="－" ToolTipService.ToolTip="缩小" Padding="10,4" Click="OnPdfZoomOutClick"/>
-                                    <Button Content="适应宽度" ToolTipService.ToolTip="页面适应窗口宽度" Click="OnPdfFitWidthClick"/>
-                                    <Rectangle Width="1" Height="24"
-                                               Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                               VerticalAlignment="Center"/>
-                                    <Button Content="识别当前页"
-                                            ToolTipService.ToolTip="仅识别当前预览页（按页面图片走 OCR 管线）"
-                                            Click="OnRecognizeCurrentPageClick"
-                                            IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
-                                </StackPanel>
-                            </ScrollViewer>
-
-                            <ScrollViewer Grid.Row="1"
-                                          x:Name="PdfScroller"
-                                          HorizontalScrollBarVisibility="Auto"
-                                          VerticalScrollBarVisibility="Auto"
-                                          ZoomMode="Disabled">
-                                <Image x:Name="PdfPageImage" Stretch="Fill"/>
-                            </ScrollViewer>
-                        </Grid>
-
-                        <TextBlock Text="未选择文件，点击左上角“选择图片…”或“识别 PDF…”打开本地文件。"
+                    <Border Grid.Row="1"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="8">
+                        <Grid>
+                            <!-- 图片预览（选择图片时显示） -->
+                            <Image Source="{x:Bind ViewModel.PreviewImage, Mode=OneWay}"
+                                   Stretch="Uniform"
                                    HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
-                                   TextAlignment="Center"
-                                   Visibility="{x:Bind ViewModel.NoFilePlaceholderVisibility, Mode=OneWay}"/>
-                    </Grid>
-                </Border>
+                                   VerticalAlignment="Center"/>
 
-                <TextBlock Grid.Row="2"
-                           Text="{x:Bind ViewModel.SourceFilePath, Mode=OneWay}"
-                           TextTrimming="CharacterEllipsis"
-                           FontSize="12"
-                           Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                            <!-- PDF 多页预览（选择 .pdf 时显示：可翻页 / 缩放 / 适应宽度 / 逐页识别） -->
+                            <Grid Visibility="{x:Bind ViewModel.IsPdf, Mode=OneWay}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <ScrollViewer Grid.Row="0"
+                                              Margin="0,0,0,6"
+                                              HorizontalScrollBarVisibility="Auto"
+                                              HorizontalScrollMode="Enabled"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              VerticalScrollMode="Disabled">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Button Content="◀" ToolTipService.ToolTip="上一页"
+                                                Click="OnPdfPrevClick"
+                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+                                        <TextBlock x:Name="PdfPageIndicator"
+                                                   Text="– / –"
+                                                   MinWidth="70"
+                                                   TextAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                                        <Button Content="▶" ToolTipService.ToolTip="下一页"
+                                                Click="OnPdfNextClick"
+                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+                                        <Rectangle Width="1" Height="24"
+                                                   Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                                   VerticalAlignment="Center"/>
+                                        <Button Content="＋" ToolTipService.ToolTip="放大" Padding="10,4" Click="OnPdfZoomInClick"/>
+                                        <Button Content="－" ToolTipService.ToolTip="缩小" Padding="10,4" Click="OnPdfZoomOutClick"/>
+                                        <Button Content="适应宽度" ToolTipService.ToolTip="页面适应窗口宽度" Click="OnPdfFitWidthClick"/>
+                                        <Rectangle Width="1" Height="24"
+                                                   Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                                   VerticalAlignment="Center"/>
+                                        <Button Content="识别当前页"
+                                                ToolTipService.ToolTip="仅识别当前预览页（按页面图片走 OCR 管线）"
+                                                Click="OnRecognizeCurrentPageClick"
+                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <ScrollViewer Grid.Row="1"
+                                              x:Name="PdfScroller"
+                                              HorizontalScrollBarVisibility="Auto"
+                                              VerticalScrollBarVisibility="Auto"
+                                              ZoomMode="Disabled">
+                                    <Image x:Name="PdfPageImage" Stretch="Fill"/>
+                                </ScrollViewer>
+                            </Grid>
+
+                            <TextBlock Text="未选择文件，点击右下角悬浮球 →「选择图片…」或「识别 PDF…」打开本地文件。"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
+                                       TextAlignment="Center"
+                                       Visibility="{x:Bind ViewModel.NoFilePlaceholderVisibility, Mode=OneWay}"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Row="2"
+                               Text="{x:Bind ViewModel.SourceFilePath, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="12"
+                               Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                </Grid>
+
+                <!-- 右：识别结果 -->
+                <Grid Grid.Column="1" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Text="识别结果" Style="{StaticResource SubtitleTextBlockStyle}"/>
+
+                    <TextBox Grid.Row="1"
+                             Text="{x:Bind ViewModel.ResultText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             PlaceholderText="点击悬浮球 →「开始识别」后，识别结果显示于此，可手动编辑。"
+                             VerticalAlignment="Stretch"
+                             HorizontalAlignment="Stretch"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             FontFamily="Consolas"/>
+                </Grid>
             </Grid>
 
-            <!-- 右：识别结果 -->
-            <Grid Grid.Column="1" RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <TextBlock Grid.Row="0" Text="识别结果" Style="{StaticResource SubtitleTextBlockStyle}"/>
-
-                <TextBox Grid.Row="1"
-                         Text="{x:Bind ViewModel.ResultText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
-                         PlaceholderText="点击“开始识别”后，识别结果显示于此，可手动编辑。"
-                         VerticalAlignment="Stretch"
-                         HorizontalAlignment="Stretch"
-                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                         FontFamily="Consolas"/>
+            <!-- Row 1: 状态栏 + 多模态逐页进度 -->
+            <Grid Grid.Row="1" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="{x:Bind ViewModel.Status, Mode=OneWay}"
+                           Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            VerticalAlignment="Center">
+                    <ProgressRing Width="20" Height="20"
+                                  IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                                  Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay}"/>
+                    <ProgressBar Width="180" Height="6"
+                                 Minimum="0" Maximum="1"
+                                 Value="{x:Bind ViewModel.ProgressValue, Mode=OneWay}"
+                                 Visibility="{x:Bind ViewModel.ShowProgress, Mode=OneWay}"/>
+                    <TextBlock Text="{x:Bind ViewModel.ProgressText, Mode=OneWay}"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               Visibility="{x:Bind ViewModel.ShowProgress, Mode=OneWay}"/>
+                </StackPanel>
             </Grid>
         </Grid>
 
-        <!-- Row 2: 状态栏 -->
-        <TextBlock Grid.Row="2"
-                   Text="{x:Bind ViewModel.Status, Mode=OneWay}"
-                   Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
-                   TextTrimming="CharacterEllipsis"/>
+        <!-- 悬浮球层：Canvas 绝对定位，ZIndex 高于内容；空白区域不拦截点击（Canvas 无背景） -->
+        <Canvas x:Name="OverlayCanvas" Canvas.ZIndex="100">
+
+            <!-- 功能菜单：可滚动、可关闭，按 文件 / 识别 / 输出 / 设置 分组 -->
+            <Border x:Name="FabMenuPanel"
+                    Width="380"
+                    Visibility="Collapsed"
+                    Canvas.ZIndex="2"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    KeyDown="OnMenuKeyDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Padding="12,10" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="OCR 功能" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Click="OnCloseMenuClick" Padding="8"
+                                ToolTipService.ToolTip="关闭菜单（Esc）"
+                                AutomationProperties.Name="关闭菜单">
+                            <FontIcon Glyph="&#xE711;" FontSize="14"/>
+                        </Button>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1"
+                                  x:Name="FabMenuScroller"
+                                  Padding="12,0,12,12"
+                                  VerticalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Auto"
+                                  HorizontalScrollMode="Disabled">
+                        <StackPanel Spacing="10">
+
+                            <!-- ===== 文件 ===== -->
+                            <TextBlock Text="文件" FontWeight="SemiBold" FontSize="12" Opacity="0.7"/>
+                            <Button x:Name="PickImageButton"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Click="OnPickImageClick"
+                                    IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="OpenFile"/>
+                                    <TextBlock Text="选择图片…"/>
+                                </StackPanel>
+                            </Button>
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Click="OnRecognizePdfClick"
+                                    IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                    ToolTipService.ToolTip="选择 PDF 文件并使用 LiteParse2.0 提取全文文字">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Document"/>
+                                    <TextBlock Text="识别 PDF…"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                            <!-- ===== 识别 ===== -->
+                            <TextBlock Text="识别" FontWeight="SemiBold" FontSize="12" Opacity="0.7"/>
+
+                            <TextBlock Text="识别语言" FontSize="12" Opacity="0.85"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          HorizontalAlignment="Stretch"
+                                          PlaceholderText="加载中…（LiteParse2.0 引擎，固定 11 种常用语言：联合国 6 种工作语言 + 日/韩/德/葡）"
+                                          ItemsSource="{x:Bind ViewModel.AvailableLanguages, Mode=OneWay}"
+                                          SelectedItem="{x:Bind ViewModel.SelectedLanguage, Mode=TwoWay}"
+                                          DisplayMemberPath="DisplayName">
+                                    <ComboBox.ItemContainerStyle>
+                                        <Style TargetType="ComboBoxItem">
+                                            <Setter Property="IsEnabled" Value="True"/>
+                                            <Setter Property="ToolTipService.ToolTip">
+                                                <Setter.Value>
+                                                    <Binding Path="Category"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ComboBox.ItemContainerStyle>
+                                </ComboBox>
+                                <Button Grid.Column="1"
+                                        Content="刷新语言"
+                                        Command="{x:Bind ViewModel.LoadLanguagesCommand}"
+                                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                        ToolTipService.ToolTip="刷新语言列表"/>
+                            </Grid>
+
+                            <TextBlock Text="OCR 模型（本地内置 / 多模态）" FontSize="12" Opacity="0.85"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{x:Bind ViewModel.EngineOptions, Mode=OneWay}"
+                                          SelectedItem="{x:Bind ViewModel.SelectedEngine, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          ToolTipService.ToolTip="{x:Bind ViewModel.MtmdToolTip, Mode=OneWay}">
+                                    <ComboBox.ItemContainerStyle>
+                                        <Style TargetType="ComboBoxItem">
+                                            <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
+                                            <Setter Property="ToolTipService.ToolTip" Value="{Binding Hint}"/>
+                                        </Style>
+                                    </ComboBox.ItemContainerStyle>
+                                </ComboBox>
+                                <Button Grid.Column="1"
+                                        Content="重新检测"
+                                        Command="{x:Bind ViewModel.RefreshMtmdCommand}"
+                                        ToolTipService.ToolTip="重新检测多模态模型（清缓存并重新扫描模型目录）"/>
+                            </Grid>
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Command="{x:Bind ViewModel.RecognizeCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Play"/>
+                                    <TextBlock Text="开始识别"/>
+                                </StackPanel>
+                            </Button>
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{x:Bind ViewModel.RecognizeFormattedCommand}"
+                                    ToolTipService.ToolTip="按字符坐标还原空格与缩进，适合文字清晰的截图 / 电脑界面截图 / 代码截图">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Font"/>
+                                    <TextBlock Text="带格式识别"/>
+                                </StackPanel>
+                            </Button>
+
+                            <TextBlock Text="代码语言（带格式识别）" FontSize="12" Opacity="0.85"/>
+                            <ComboBox HorizontalAlignment="Stretch"
+                                      ItemsSource="{x:Bind ViewModel.CodeStyles, Mode=OneWay}"
+                                      SelectedItem="{x:Bind ViewModel.SelectedCodeStyle, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      ToolTipService.ToolTip="代码识别模式：按所选语言的最小缩进单元对齐缩进；普通文本模式按原样还原空格"/>
+
+                            <CheckBox Content="本地 AI 后处理（修正乱码/断行）"
+                                      IsChecked="{x:Bind ViewModel.LocalAiPostProcess, Mode=TwoWay}"
+                                      IsEnabled="{x:Bind ViewModel.LocalAiAvailable, Mode=OneWay}"
+                                      ToolTipService.ToolTip="{x:Bind ViewModel.LocalAiToolTip, Mode=OneWay}"/>
+                            <TextBlock Text="文本纠错模型（纯文本 GGUF，区别于上方 OCR 模型）" FontSize="12" Opacity="0.85"/>
+                            <ComboBox HorizontalAlignment="Stretch"
+                                      PlaceholderText="未检测到纯文本模型"
+                                      ItemsSource="{x:Bind ViewModel.LocalAiModels, Mode=OneWay}"
+                                      SelectedItem="{x:Bind ViewModel.SelectedLocalAiModel, Mode=TwoWay}"
+                                      IsEnabled="{x:Bind ViewModel.LocalAiAvailable, Mode=OneWay}"
+                                      ToolTipService.ToolTip="本地 AI 后处理使用的纯文本 GGUF 模型（视觉/多模态模型不可用）"/>
+
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                            <!-- ===== 输出 ===== -->
+                            <TextBlock Text="输出" FontWeight="SemiBold" FontSize="12" Opacity="0.7"/>
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{x:Bind ViewModel.CopyResultCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Copy"/>
+                                    <TextBlock Text="复制结果"/>
+                                </StackPanel>
+                            </Button>
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{x:Bind ViewModel.InjectToWebCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Globe"/>
+                                    <TextBlock Text="注入当前网页焦点框"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                            <!-- ===== 设置 ===== -->
+                            <TextBlock Text="设置" FontWeight="SemiBold" FontSize="12" Opacity="0.7"/>
+                            <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
+                                <Expander.Header>
+                                    <TextBlock Text="多模态 OCR 设置（CLI / GPU 层数）" FontWeight="SemiBold" FontSize="12"/>
+                                </Expander.Header>
+                                <StackPanel Spacing="8">
+                                    <TextBox Header="llama-mtmd-cli.exe 路径（留空 = 自动查找）"
+                                             Text="{x:Bind ViewModel.MtmdCliPath, Mode=TwoWay}"
+                                             PlaceholderText="模型目录 → 模型目录\llama-mtmd → 应用目录 Assets\mtmd"/>
+                                    <NumberBox Header="GPU 层数（-ngl）"
+                                               Value="{x:Bind ViewModel.MtmdGpuLayersValue, Mode=TwoWay}"
+                                               Minimum="0" Maximum="1024"
+                                               SpinButtonPlacementMode="Compact"/>
+                                    <TextBlock Text="显存不足时程序会自动改用 -ngl 0 重试一次。" Opacity="0.7"
+                                               FontSize="12" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{x:Bind ViewModel.MtmdAvailabilityText, Mode=OneWay}"
+                                               TextWrapping="Wrap" FontSize="12" Opacity="0.85"/>
+                                </StackPanel>
+                            </Expander>
+
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- 可拖动悬浮球：点击展开/收起菜单，拖动时移动位置 -->
+            <Button x:Name="OcrFab"
+                    Width="52" Height="52" Padding="0"
+                    Opacity="0"
+                    CornerRadius="26"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Canvas.ZIndex="3"
+                    ToolTipService.ToolTip="OCR 功能（可拖动，点击展开菜单）"
+                    AutomationProperties.Name="OCR 功能菜单">
+                <FontIcon x:Name="OcrFabIcon" Glyph="&#xE710;" FontSize="22" RenderTransformOrigin="0.5,0.5">
+                    <FontIcon.RenderTransform>
+                        <RotateTransform x:Name="OcrFabRotation"/>
+                    </FontIcon.RenderTransform>
+                </FontIcon>
+            </Button>
+        </Canvas>
     </Grid>
 </Page>

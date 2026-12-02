@@ -237,8 +237,10 @@
 
                     <!-- 下载任务列表（可滚动） -->
                     <ListView Grid.Row="4"
+                              x:Name="DownloadsList"
                               ItemsSource="{x:Bind ViewModel.Downloads, Mode=OneWay}"
                               SelectionMode="None"
+                              ContextRequested="OnDownloadsContextRequested"
                               Padding="0,0,0,6">
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">

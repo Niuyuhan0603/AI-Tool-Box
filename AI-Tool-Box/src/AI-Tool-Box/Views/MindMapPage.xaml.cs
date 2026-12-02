@@ -1,4 +1,5 @@
 using AI_Tool_Box.Controls;
+using AI_Tool_Box.Services;
 using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -42,6 +43,12 @@ public sealed partial class MindMapPage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            return;
+        }
+
+        WebView2Lifecycle.Register(Preview);
         try
         {
             // 页面实例被导航缓存复用：每次进入都重新订阅（Unloaded 时已注销）

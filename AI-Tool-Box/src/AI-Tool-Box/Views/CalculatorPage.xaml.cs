@@ -37,8 +37,9 @@ public sealed partial class CalculatorPage : Page
     private double _markerX = double.NaN;
     private bool _draggingMarker;
 
-    // 缩放 / 平移：滚轮围绕光标缩放，按住右键拖动平移
-    private bool _manualRange;
+    // 缩放 / 平移：滚轮围绕光标缩放，按住左键（或右键）拖动空白处平移。
+    // 自动适配只在「首次绘制 / 绘制 / 适配 / 重置视图」时执行，用户平移缩放后保持手动视野。
+    private bool _autoFitY = true;
     private bool _panningPlot;
     private Windows.Foundation.Point _panLast;
     private const double MinPlotSpan = 1e-4;
@@ -61,6 +62,27 @@ public sealed partial class CalculatorPage : Page
             RefreshExprTypeset();
             RefreshPlotTypeset();
         };
+        Math3D.FullscreenChanged += OnMath3DFullscreen;
+        Unloaded += (_, _) => { if (Math3D.IsFullscreen) Math3D.SetFullscreen(false); };
+    }
+
+    // ==================== 3D 模式 ====================
+
+    private void OnThreeDModeToggle(object sender, RoutedEventArgs e)
+    {
+        bool on = ThreeDToggle.IsChecked == true;
+        Math3D.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        BodyGrid.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        StatusText.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (!on && Math3D.IsFullscreen) Math3D.SetFullscreen(false);
+    }
+
+    private void OnMath3DFullscreen(object? sender, bool fs)
+    {
+        Grid.SetRow(Math3D, fs ? 0 : 1);
+        Grid.SetRowSpan(Math3D, fs ? 3 : 1);
+        RootGrid.Padding = fs ? new Thickness(0) : new Thickness(16, 12, 16, 12);
+        RootGrid.RowSpacing = fs ? 0 : 10;
     }
 
     // ==================== 计算 ====================
@@ -327,8 +349,16 @@ public sealed partial class CalculatorPage : Page
             return;
         }
         _markerX = double.NaN;
-        _manualRange = false;
+        _autoFitY = true;
         DrawPlot();
+    }
+
+    /// <summary>按当前 x 范围重新自动适配 y 轴（用户平移/缩放后由该按钮恢复自动适配）。</summary>
+    private void OnPlotAdaptClick(object sender, RoutedEventArgs e)
+    {
+        _autoFitY = true;
+        DrawPlot();
+        StatusText.Text = "已按当前 x 范围自动适配 y 轴。";
     }
 
     private void OnResetViewClick(object sender, RoutedEventArgs e)
@@ -337,7 +367,7 @@ public sealed partial class CalculatorPage : Page
         XMaxBox.Text = "10";
         PlotExprBox.Text = "sin(x)";
         _markerX = double.NaN;
-        _manualRange = false;
+        _autoFitY = true;
         OnPlotClick(sender, e);
     }
 
@@ -481,7 +511,7 @@ public sealed partial class CalculatorPage : Page
         _xMax = _xMin + spanX;
         _yMax = wy + ratioY * spanY;
         _yMin = _yMax - spanY;
-        _manualRange = true;
+        _autoFitY = false;
         SyncRangeInputs();
         e.Handled = true;
         DrawPlot();
@@ -505,47 +535,48 @@ public sealed partial class CalculatorPage : Page
         if (string.IsNullOrWhiteSpace(expr)) return;
 
         _normalizedPlot = ExpressionEvaluator.NormalizeMathInput(expr);
-        _plotPoints = ExpressionEvaluator.Sample(expr, _xMin, _xMax, 500);
-        if (_plotPoints.Count < 2)
+        var sampled = ExpressionEvaluator.Sample(expr, _xMin, _xMax, 500);
+        if (sampled.Count < 2)
         {
             StatusText.Text = "该函数在给定区间内没有有效取值。";
+            _plotPoints = new List<(double X, double Y)>();
+            _derivPoints = new List<(double X, double Y)>();
             return;
         }
-
-        _yMin = _plotPoints.Min(p => p.Y);
-        _yMax = _plotPoints.Max(p => p.Y);
+        _plotPoints = sampled;
 
         // 可选叠加导函数 f′(x)
         _derivPoints = DerivToggle.IsChecked == true
             ? ExpressionEvaluator.SampleDerivative(expr, _xMin, _xMax, 500)
             : new List<(double X, double Y)>();
-        if (_derivPoints.Count > 0)
+
+        // 只在「首次绘制 / 绘制 / 适配 / 重置视图」时按采样值自动适配 y 范围；
+        // 用户平移或滚轮缩放后 _autoFitY = false，视野完全保留，不再被函数值域占满窗口。
+        if (_autoFitY)
         {
-            var limit = Math.Max(Math.Abs(_yMin), Math.Abs(_yMax)) * 6 + 10;
-            _derivPoints = _derivPoints.Where(p => Math.Abs(p.Y) <= limit).ToList();
+            var yLow = sampled.Min(p => p.Y);
+            var yHigh = sampled.Max(p => p.Y);
             if (_derivPoints.Count > 0)
             {
-                _yMin = Math.Min(_yMin, _derivPoints.Min(p => p.Y));
-                _yMax = Math.Max(_yMax, _derivPoints.Max(p => p.Y));
+                var limit = Math.Max(Math.Abs(yLow), Math.Abs(yHigh)) * 6 + 10;
+                _derivPoints = _derivPoints.Where(p => Math.Abs(p.Y) <= limit).ToList();
+                if (_derivPoints.Count > 0)
+                {
+                    yLow = Math.Min(yLow, _derivPoints.Min(p => p.Y));
+                    yHigh = Math.Max(yHigh, _derivPoints.Max(p => p.Y));
+                }
             }
-        }
-
-        // 缩放/平移后保留用户指定的 y 范围，不再按采样自动适配
-        if (!_manualRange)
-        {
-            if (_yMax - _yMin < 1e-9)
+            if (yHigh - yLow < 1e-9)
             {
-                _yMin -= 1;
-                _yMax += 1;
+                yLow -= 1;
+                yHigh += 1;
             }
-            var padY = (_yMax - _yMin) * 0.08;
-            _yMin -= padY;
-            _yMax += padY;
+            var padY = (yHigh - yLow) * 0.08;
+            _yMin = yLow - padY;
+            _yMax = yHigh + padY;
+            _autoFitY = false;
         }
-        else if (_yMax <= _yMin)
-        {
-            _yMin = _yMax - 1;
-        }
+        if (_yMax <= _yMin) _yMax = _yMin + 1;
 
         // 首次绘制时把取点放在有效位置，保证图像上始终有一个可拖动的红点
         if (double.IsNaN(_markerX))
@@ -702,6 +733,8 @@ public sealed partial class CalculatorPage : Page
 
     private void DrawMarker(Func<double, double> mapX, Func<double, double> mapY)
     {
+        // 平移视野后取点可能已不在可视 x 范围内，此时不画（避免红点贴在图边产生误导）
+        if (_markerX < _xMin || _markerX > _xMax) return;
         var x = Math.Clamp(_markerX, _xMin, _xMax);
         double y;
         try
@@ -802,13 +835,13 @@ public sealed partial class CalculatorPage : Page
 
     private void OnPlotPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_plotPoints.Count == 0) return;
         var pt = e.GetCurrentPoint(PlotCanvas);
         var p = pt.Position;
         if (p.X < _plotLeft - 10 || p.X > _plotLeft + _plotWidth + 10) return;
         if (p.Y < _plotTop - 10 || p.Y > _plotTop + _plotHeight + 10) return;
 
         // 左键按在红点上 → 拖动取点；按在其他位置 → 平移视图（左右 + 上下）。右键拖动同样平移。
+        // 注意：这里不能因为「曲线还没有采样点」就直接返回，否则空图状态下无法平移视野。
         if (pt.Properties.IsLeftButtonPressed)
         {
             if (IsNearMarker(p))
@@ -816,6 +849,7 @@ public sealed partial class CalculatorPage : Page
                 _draggingMarker = true;
                 PlotCanvas.CapturePointer(e.Pointer);
                 UpdateMarkerFromPoint(p.X);
+                e.Handled = true;
                 return;
             }
             StartPlotPan(p, e);
@@ -857,10 +891,18 @@ public sealed partial class CalculatorPage : Page
 
     private void OnPlotPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        var p = e.GetCurrentPoint(PlotCanvas).Position;
+        var pt = e.GetCurrentPoint(PlotCanvas);
+        var p = pt.Position;
 
         if (_panningPlot)
         {
+            // 兜底：指针在窗口外松开、被系统弹窗抢走焦点时收不到 PointerReleased，
+            // 这里检测按键已全部抬起就结束平移，避免“卡在拖动状态”。
+            if (!pt.Properties.IsLeftButtonPressed && !pt.Properties.IsRightButtonPressed)
+            {
+                _panningPlot = false;
+                return;
+            }
             if (_plotWidth <= 1 || _plotHeight <= 1) return;
             var dx = p.X - _panLast.X;
             var dy = p.Y - _panLast.Y;
@@ -871,8 +913,9 @@ public sealed partial class CalculatorPage : Page
             _yMin += shiftY;
             _yMax += shiftY;
             _panLast = p;
-            _manualRange = true;
+            _autoFitY = false;
             SyncRangeInputs();
+            e.Handled = true;
             DrawPlot();
             return;
         }

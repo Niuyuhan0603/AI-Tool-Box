@@ -40,8 +40,8 @@ public sealed class LanAiSettings
     /// <summary>后端转发类型。</summary>
     public LanAiBackend Backend { get; set; } = LanAiBackend.Ollama;
 
-    /// <summary>当 Backend = Ollama 时，Ollama 基地址。</summary>
-    public string OllamaBaseUrl { get; set; } = "http://localhost:11434";
+    /// <summary>当 Backend = Ollama 时，本地推理端点。留空或 inproc://… 表示进程内推理（不依赖 11434）。</summary>
+    public string OllamaBaseUrl { get; set; } = "inproc://llamasharp";
 
     /// <summary>当 Backend = Api 时，是否允许转发（默认 false，避免意外泄露 API Key 额度）。</summary>
     public bool AllowApiForward { get; set; } = false;
@@ -127,6 +127,37 @@ public sealed class LanAiAuthRequest : ObservableObject
     public string Display => $"[{FromIp}] {MachineName} → {Endpoint}";
 }
 
+/// <summary>局域网 AI 服务自检项。</summary>
+public sealed class LanAiSelfTestItem
+{
+    /// <summary>检查项名称。</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>是否通过。</summary>
+    public bool Ok { get; init; }
+
+    /// <summary>明细说明。</summary>
+    public string Detail { get; init; } = string.Empty;
+
+    /// <summary>表格显示：状态。</summary>
+    public string StateText => Ok ? "通过" : "失败";
+}
+
+/// <summary>局域网 AI 服务自检报告。</summary>
+public sealed class LanAiSelfTestReport
+{
+    /// <summary>检查项。</summary>
+    public IReadOnlyList<LanAiSelfTestItem> Items { get; init; } = Array.Empty<LanAiSelfTestItem>();
+
+    /// <summary>是否全部通过。</summary>
+    public bool AllOk => Items.Count > 0 && Items.All(i => i.Ok);
+
+    /// <summary>汇总文案。</summary>
+    public string Summary => Items.Count == 0
+        ? "未执行自检。"
+        : $"{(AllOk ? "自检通过" : "自检未全部通过")}：{Items.Count(i => i.Ok)}/{Items.Count} 项通过。";
+}
+
 /// <summary>局域网 AI 服务接口（服务端 + 客户端发现 + 持久化）。</summary>
 public interface ILanAiService
 {
@@ -153,6 +184,9 @@ public interface ILanAiService
 
     /// <summary>本机信息字符串。</summary>
     string InfoText { get; }
+
+    /// <summary>运行最小连通性自检：进程内推理可用性、端口监听、本地 HTTP /api/tags。</summary>
+    Task<LanAiSelfTestReport> RunSelfTestAsync(CancellationToken cancellationToken = default);
 
     /// <summary>启动服务端（HTTP 代理 + UDP 广播心跳）。</summary>
     bool StartServer();

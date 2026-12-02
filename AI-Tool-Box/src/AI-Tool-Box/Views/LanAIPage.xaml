@@ -59,13 +59,13 @@
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBlock Text="后端类型：" MinWidth="90" VerticalAlignment="Center"/>
                                 <ComboBox SelectedIndex="{x:Bind ViewModel.BackendInt, Mode=TwoWay}" MaxWidth="180" MinWidth="140">
-                                    <x:String>本机 Ollama</x:String>
+                                    <x:String>本地 AI 推理（进程内）</x:String>
                                     <x:String>本机 API（Task4）</x:String>
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Ollama 地址：" MinWidth="90" VerticalAlignment="Center"/>
-                                <TextBox Text="{x:Bind ViewModel.OllamaBaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxWidth="300" HorizontalAlignment="Left" PlaceholderText="http://localhost:11434"/>
+                                <TextBlock Text="推理端点：" MinWidth="90" VerticalAlignment="Center"/>
+                                <TextBox Text="{x:Bind ViewModel.OllamaBaseUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxWidth="300" HorizontalAlignment="Left" PlaceholderText="留空=进程内推理（不依赖 11434）"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBlock Text="API 基地址：" MinWidth="90" VerticalAlignment="Center"/>
@@ -142,10 +142,41 @@
                             </StackPanel>
                         </StackPanel>
                     </controls:Expander>
+
+                    <!-- 服务自检 -->
+                    <controls:Expander Header="服务自检（进程内推理 / 端口监听 / 本地 HTTP）" IsExpanded="True">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="运行自检"
+                                        Command="{x:Bind ViewModel.RunSelfTestCommand}"
+                                        Style="{StaticResource AccentButtonStyle}"/>
+                                <ProgressRing IsActive="{x:Bind ViewModel.IsSelfTesting, Mode=OneWay}"
+                                              Width="20" Height="20" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.SelfTestSummary, Mode=OneWay}"
+                                       TextWrapping="Wrap" Opacity="0.85"/>
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.SelfTestItems, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="svc:LanAiSelfTestItem">
+                                        <Grid ColumnSpacing="8" Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Name}" FontSize="12" FontWeight="SemiBold"
+                                                       VerticalAlignment="Top"/>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Detail}" FontSize="12"
+                                                       Opacity="0.75" TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind StateText}" FontSize="12"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:Expander>
                 </StackPanel>
             </ScrollViewer>
-
-            <!-- ========== 右列：客户端 发现 / 保存端点 ========== -->
             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="12">
                     <!-- 在线服务器 -->

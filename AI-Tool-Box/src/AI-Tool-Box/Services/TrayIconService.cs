@@ -255,12 +255,38 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    /// <summary>托盘菜单"退出"：放行关闭 → 走正常退出流程（Window.Closed → 清理内嵌进程 → 进程退出）。</summary>
-    private void ExitApplication()
+    /// <summary>托盘菜单"退出"：先完成 WebView2 清理（关键：先去掉内核进程再销毁主界面），
+    /// 再释放托盘图标、销毁窗口并确保进程退出。</summary>
+    private async void ExitApplication()
     {
+        if (_forceExit)
+        {
+            return; // 幂等：重复点击只执行一次
+        }
         _forceExit = true;
+        _logger.Information("托盘菜单：正在退出程序（先清理 WebView2 进程）");
+
+        // 1) 统一清理：置关闭标志 → 关闭全部 WebView2 → 等待 → 强杀本应用派生的 msedgewebview2
+        //    整个过程不删除 UserDataFolder、不改 CreationProperties，缓存与登录态不受影响
+        try
+        {
+            if (_mainWindow is MainWindow mainWindow)
+            {
+                await mainWindow.ShutdownForExitAsync();
+            }
+            else
+            {
+                WebView2Lifecycle.IsShuttingDown = true;
+                await WebView2Lifecycle.ShutdownAllAsync().WaitAsync(TimeSpan.FromSeconds(1.5));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "退出前清理 WebView2 失败（继续退出）");
+        }
+
+        // 2) 内核已回收：再把托盘图标释放、窗口销毁、进程退出
         RemoveTrayIcon();
-        _logger.Information("托盘菜单：正在退出程序");
         try
         {
             _mainWindow.AppWindow.Destroy();

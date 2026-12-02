@@ -151,4 +151,10 @@ public interface ISnifferService
     /// <param name="m3u8Concurrency">m3u8 分片并发数（默认 32）。</param>
     /// <returns>返回任务实例（可用于 UI 进度跟踪）。</returns>
     Task<SnifferDownloadTask> DownloadAsync(SnifferResourceItem item, string? saveDir = null, int m3u8Concurrency = 32);
+
+    /// <summary>移除一条下载任务；若该任务仍在下载则先取消（用户需求 2：右键删除任务）。</summary>
+    void RemoveDownload(SnifferDownloadTask task);
+
+    /// <summary>移除所有已结束（完成 / 失败）的下载任务，保留进行中的。</summary>
+    void ClearFinishedDownloads();
 }

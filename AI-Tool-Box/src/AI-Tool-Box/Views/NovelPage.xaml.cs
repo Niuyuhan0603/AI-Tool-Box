@@ -1,4 +1,6 @@
+using AI_Tool_Box.Models;
 using AI_Tool_Box.Services;
+using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -39,10 +41,13 @@ public sealed partial class NovelPage : Page
     private const int MaxPdfPages = 40;
 
     private readonly ILogger _logger;
-    private readonly IApiAiService _api;
+    private readonly IAiAssistChatService _chat;
     private readonly IApiKeyService _keys;
     private readonly IAiAssistSettingsService _assist;
     private readonly ILiteParseOcrService _ocr;
+
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
 
     private readonly StringBuilder _generated = new();
     private readonly object _generatedLock = new();
@@ -56,10 +61,12 @@ public sealed partial class NovelPage : Page
     {
         InitializeComponent();
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger ?? Serilog.Log.Logger;
-        _api = App.Services.GetRequiredService<IApiAiService>();
+        _chat = App.Services.GetRequiredService<IAiAssistChatService>();
         _keys = App.Services.GetRequiredService<IApiKeyService>();
         _assist = App.Services.GetRequiredService<IAiAssistSettingsService>();
         _ocr = App.Services.GetRequiredService<ILiteParseOcrService>();
+        AiPicker = App.Services.GetRequiredService<AiModelPickerViewModel>();
+        AiPicker.RefreshProfiles();
 
         LoadSettings();
         ApplySavedApiConfig();
@@ -136,13 +143,9 @@ public sealed partial class NovelPage : Page
 
     // ===== API 配置 =====
 
-    /// <summary>读取设置页保存的 API 基地址 / Key / 模型（与 AI 问答页共用）。</summary>
+    /// <summary>读取设置页保存的模型，并同步当前选中的 AI 档案信息。</summary>
     private void ApplySavedApiConfig()
     {
-        var baseUrl = _keys.Load("api_baseurl");
-        if (!string.IsNullOrWhiteSpace(baseUrl)) _api.BaseUrl = baseUrl;
-        _api.ApiKey = _keys.Load("api");
-
         var model = ModelBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(model)) model = _keys.Load("api_model");
         if (string.IsNullOrWhiteSpace(model))
@@ -153,12 +156,6 @@ public sealed partial class NovelPage : Page
                     ?? string.Empty;
         }
         ModelBox.Text = model ?? string.Empty;
-
-        var hasKey = !string.IsNullOrWhiteSpace(_api.ApiKey);
-        ApiInfoText.Text = hasKey
-            ? $"当前 API：{_api.BaseUrl}　模型：{(string.IsNullOrWhiteSpace(ModelBox.Text) ? "未设置" : ModelBox.Text)}"
-              + "（可在「设置 → AI API 配置」中修改，改完回到本页会重新读取）"
-            : "尚未配置 API：请到「设置 → AI API 配置」选择厂商并填写 API-Key，再回到本页创作。";
     }
 
     // ===== 工作区 =====
@@ -446,15 +443,22 @@ public sealed partial class NovelPage : Page
     {
         if (_cts is not null) return;
 
-        if (string.IsNullOrWhiteSpace(_api.ApiKey))
+        var profile = AiPicker.EffectiveProfile;
+        if (profile is null)
         {
-            StatusText.Text = "未配置 API-Key：请到「设置 → AI API 配置」填写后再试（本页会自动读取）。";
+            StatusText.Text = "未配置 AI 提供商：请到「设置 → AI API 配置」选择厂商并填写 API-Key。";
             return;
         }
-        var model = ModelBox.Text?.Trim();
+        var key = profile.NoKeyRequired ? null : _keys.Load("assist:" + profile.Id);
+        if (!profile.NoKeyRequired && string.IsNullOrWhiteSpace(key))
+        {
+            StatusText.Text = $"提供商「{profile.DisplayName}」尚未填写 API-Key：请到「设置 → 右侧栏AI辅助」填写后再试。";
+            return;
+        }
+        var model = AiPicker.EffectiveModel;
         if (string.IsNullOrWhiteSpace(model))
         {
-            StatusText.Text = "请填写模型（如 deepseek-chat / gpt-4o-mini）。";
+            StatusText.Text = "请选择模型（如 deepseek-chat / deepseek-reasoner）。";
             return;
         }
 
@@ -478,7 +482,8 @@ public sealed partial class NovelPage : Page
 
         try
         {
-            await _api.GenerateStreamAsync(model, prompt, chunk =>
+            var turns = new List<ChatTurn> { new() { Role = "user", Content = prompt } };
+            await _chat.StreamAsync(profile, key, model, turns, chunk =>
             {
                 lock (_generatedLock) _generated.Append(chunk);
                 DispatcherQueue.TryEnqueue(() =>

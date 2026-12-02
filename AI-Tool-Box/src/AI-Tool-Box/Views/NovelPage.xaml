@@ -15,7 +15,7 @@
         <StackPanel Grid.Row="0" Spacing="2">
             <TextBlock Text="AI 小说创作" FontSize="24" FontWeight="Bold"/>
             <TextBlock x:Name="ApiInfoText" FontSize="12" Opacity="0.8" TextWrapping="Wrap"
-                       Text="正在读取已保存的 API 配置…"/>
+                       Text="{x:Bind AiPicker.StatusText, Mode=OneWay}"/>
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="10">
@@ -67,13 +67,30 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Spacing="8">
+                    <!-- AI 厂商 / 模型选择：与全局选择器同步 -->
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" x:Name="ProviderBox" Header="AI 厂商"
+                                  PlaceholderText="选择厂商"
+                                  ItemsSource="{x:Bind AiPicker.Profiles, Mode=OneWay}"
+                                  SelectedItem="{x:Bind AiPicker.SelectedProfile, Mode=TwoWay}"
+                                  DisplayMemberPath="DisplayName"
+                                  ToolTipService.ToolTip="{x:Bind AiPicker.StatusText, Mode=OneWay}"/>
+                        <ComboBox Grid.Column="1" x:Name="ModelBox" Header="模型" IsEditable="True"
+                                  PlaceholderText="选择或输入模型，如 deepseek-chat / deepseek-reasoner"
+                                  ItemsSource="{x:Bind AiPicker.Models, Mode=OneWay}"
+                                  Text="{x:Bind AiPicker.SelectedModel, Mode=TwoWay}"/>
+                    </Grid>
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="220"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" x:Name="ModelBox" Header="模型"
-                                 PlaceholderText="如 deepseek-chat / gpt-4o-mini"/>
+                        <TextBlock Grid.Column="0" Text="{x:Bind AiPicker.StatusText, Mode=OneWay}"
+                                   FontSize="12" Opacity="0.75" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         <TextBox Grid.Column="1" x:Name="FileNameBox" Header="保存为（工作区内）" Text="第1章.md"/>
                     </Grid>
                     <TextBox x:Name="InstructionBox" Header="本次续写要求" AcceptsReturn="True"

@@ -18,6 +18,9 @@ public partial class MediaSummaryViewModel : ObservableObject
     private readonly IAiQuickService _ai;
     private readonly DispatcherQueue _dispatcher;
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     [ObservableProperty] private string _inputPath = string.Empty;
     [ObservableProperty] private string _audioPath = string.Empty;
     [ObservableProperty] private string _transcript = string.Empty;
@@ -34,14 +37,17 @@ public partial class MediaSummaryViewModel : ObservableObject
     /// <summary>转写语言候选（值传给 Whisper 的 language 参数）。</summary>
     public IReadOnlyList<string> LanguageOptions { get; } = new[] { "自动", "zh", "en", "ja", "ko", "fr", "de", "ru", "es" };
 
-    /// <summary>构造：注入总结服务、AI 快捷服务与日志。</summary>
-    public MediaSummaryViewModel(ILogger logger, IMediaSummaryService summary, IAiQuickService ai)
+    /// <summary>构造：注入总结服务、AI 快捷服务、全局选择器与日志。</summary>
+    public MediaSummaryViewModel(ILogger logger, IMediaSummaryService summary, IAiQuickService ai,
+        AiModelPickerViewModel aiPicker)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _summary = summary ?? throw new ArgumentNullException(nameof(summary));
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+        AiPicker = aiPicker ?? throw new ArgumentNullException(nameof(aiPicker));
+        AiPicker.RefreshProfiles();
         _dispatcher = DispatcherQueue.GetForCurrentThread() ?? DispatcherQueueController.CreateOnDedicatedThread().DispatcherQueue;
-        Status = $"AI 提供商：{_ai.Describe()}。{Status}";
+        Status = $"AI 提供商：{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}。{Status}";
     }
 
     private bool CanRun => !IsBusy;
@@ -163,6 +169,7 @@ public partial class MediaSummaryViewModel : ObservableObject
         }
         IsBusy = true;
         SummaryText = string.Empty;
+        Status = $"AI 总结中（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）…";
         try
         {
             SummaryText = await _summary.SummarizeAsync(Transcript, Focus, MakeStatus(), CancellationToken.None);

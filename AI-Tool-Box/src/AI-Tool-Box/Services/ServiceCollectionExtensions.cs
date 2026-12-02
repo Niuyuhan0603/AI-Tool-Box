@@ -1,4 +1,5 @@
 using AI_Tool_Box.Services;
+using AI_Tool_Box.Services.OfficeRoundTrip;
 using AI_Tool_Box.ViewModels;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,10 +30,12 @@ public static class ServiceCollectionExtensions
         // WebShell 服务：单例（持有 WebShell 控件引用，跨页面共享 WebView2 状态）
         services.AddSingleton<IWebShellService, WebShellService>();
 
-        // AI 服务：Ollama 本地 + OpenAI 兼容 API，单例（注入 UsageTracker 以记录 token 消耗）
-        services.AddSingleton<IOllamaService, OllamaService>();
-        // Ollama 运行时管理：检测 ollama.exe / 一键 serve / pull / rm（单例，跨页复用进程句柄）
-        services.AddSingleton<IOllamaRuntimeService, OllamaRuntimeService>();
+        // 单套 llama.cpp 运行时，文本模型常驻复用；接口共享同一实例，避免重复加载。
+        services.AddSingleton<LlamaCppService>();
+        services.AddSingleton<IOllamaService>(sp => sp.GetRequiredService<LlamaCppService>());
+        services.AddSingleton<IOllamaRuntimeService>(sp => sp.GetRequiredService<LlamaCppService>());
+        // 本地 AI 文本后处理（OCR 乱码纠正 / Markdown 规整）：单例，仅使用纯文本 GGUF
+        services.AddSingleton<ILocalAiTextProcessor, LocalAiTextProcessor>();
         services.AddSingleton<IApiAiService>(sp => new ApiAiService(
             sp.GetRequiredService<ILogger>(),
             sp.GetService<IUsageTracker>()));
@@ -60,10 +63,28 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAiAssistChatService, AiAssistChatService>();
         // 一次性 AI 调用（复用上面的档案与 DPAPI 密钥）：供 AI 总结 / 思维导图 / HTML 编辑等页面使用
         services.AddSingleton<IAiQuickService, AiQuickService>();
+        // AI 结构化幻灯片大纲：按 JSON Schema 生成 + 校验 + 自动重试，单例
+        services.AddSingleton<ISlidesAiService, SlidesAiService>();
+        // 页面内 AI 厂商/模型选择器：单例（各功能页共享"上次使用的厂商 + 模型"）
+        services.AddSingleton<AiModelPickerViewModel>();
         // 音视频 AI 总结：ffmpeg 抽音频 + 分段总结
         services.AddSingleton<IMediaSummaryService, MediaSummaryService>();
         // HTML → DOCX / PPTX / SVG 导出
+        services.AddSingleton<DocxExportService>();
+        services.AddSingleton<OfficeImportService>();
         services.AddSingleton<IOfficeExportService, OfficeExportService>();
+        // HTML → 原生 PPTX（DrawingML，PowerPoint/WPS 可直接打开）
+        services.AddSingleton<IPptxExportService, PptxExportService>();
+        // Office ⇄ HTML 高保真转换（BetterOffice WASM，可插拔）：单例；资源包未放入时仅报告未安装
+        services.AddSingleton<IOfficeRoundTripService>(sp =>
+        {
+            var dispatcher = DispatcherQueue.GetForCurrentThread()
+                ?? throw new InvalidOperationException("IOfficeRoundTripService 必须在 UI 线程注册（DispatcherQueue 为空）。");
+            return new BetterOfficeRoundTripService(
+                sp.GetRequiredService<ILogger>(),
+                sp.GetRequiredService<IAppSettingsService>(),
+                dispatcher);
+        });
         // HTML → 演示文稿（幻灯片切分 + 自包含全屏播放器 + 媒体搬迁）
         services.AddSingleton<IPresentationService, PresentationService>();
         // 错题本：本地 JSON（%LOCALAPPDATA%\AI-Tool-Box\wrongbook.json）
@@ -112,6 +133,7 @@ public static class ServiceCollectionExtensions
             return new LanAiService(logger, dispatcher, apiKey);
         });
 
+        services.AddSingleton<HlsDownloadService>();
         // 媒体嗅探器：单例（共享 WebView2，跨页面保持嗅探状态）
         services.AddSingleton<ISnifferService>(sp =>
         {
@@ -119,7 +141,7 @@ public static class ServiceCollectionExtensions
                 ?? throw new InvalidOperationException("ISnifferService 必须在 UI 线程注册（DispatcherQueue 为空）。");
             var logger = sp.GetRequiredService<ILogger>();
             var web = sp.GetRequiredService<IWebShellService>();
-            return new SnifferService(logger, web, dispatcher);
+            return new SnifferService(logger, web, dispatcher, sp.GetRequiredService<HlsDownloadService>());
         });
 
         // FFmpeg 路径定位器：单例（用户自定义路径 → PATH/常见安装位置 → Assets 手动放置兜底，持久化 %LOCALAPPDATA%\AI-Tool-Box\app_settings.json）
@@ -130,6 +152,15 @@ public static class ServiceCollectionExtensions
 
         // 本地 OCR（LiteParse2.0 / lit.exe）：单例（引擎与 traineddata 随应用 Assets\LiteParse 分发，完全离线）
         services.AddSingleton<ILiteParseOcrService, LiteParseOcrService>();
+
+        // lit.exe 命令行封装（PDF/文档文本提取、页面截图）：单例
+        services.AddSingleton<ILiteCliRunner, LiteCliRunner>();
+
+        // 多模态 OCR（llama-mtmd-cli.exe + 模型目录扫描到的多模态模型）：单例；不可用时由调用方回退 lit.exe
+        services.AddSingleton<IMtmdOcrService, MtmdOcrService>();
+
+        // 纯 C# PDF 编辑（合并/裁剪/图片→PDF/批注导出，PDFsharp）：单例
+        services.AddSingleton<IPdfToolService, PdfToolService>();
 
         // ViewModel：瞬时实例
         services.AddTransient<OcrViewModel>();

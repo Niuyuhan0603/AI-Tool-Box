@@ -205,6 +205,76 @@ public sealed partial class SnifferPage : Page
         }
     }
 
+    /// <summary>用户在下载任务上右键：弹出"重试 / 复制地址 / 打开文件 / 打开所在文件夹 / 删除任务"菜单（用户需求 2）。</summary>
+    private void OnDownloadsContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        try
+        {
+            var fe = args.OriginalSource as FrameworkElement;
+            var task = fe?.DataContext as SnifferDownloadTask;
+            var flyout = new MenuFlyout();
+
+            if (task is not null)
+            {
+                var miRetry = new MenuFlyoutItem { Text = "重新下载", Icon = new FontIcon { Glyph = "\uE72C" } };
+                miRetry.Click += async (_, _) => await ViewModel.RetryDownloadAsync(task);
+
+                var miCopyUrl = new MenuFlyoutItem { Text = "复制下载地址", Icon = new FontIcon { Glyph = "\uE8C8" } };
+                miCopyUrl.Click += (_, _) =>
+                {
+                    CopyText(task.Url);
+                    ViewModel.Status = "已复制下载地址。";
+                };
+
+                var miOpenFile = new MenuFlyoutItem { Text = "打开文件", Icon = new FontIcon { Glyph = "\uE8E5" } };
+                miOpenFile.IsEnabled = task.IsCompleted && File.Exists(task.LocalPath);
+                miOpenFile.Click += (_, _) => OpenPath(task.LocalPath);
+
+                var miOpenFolder = new MenuFlyoutItem { Text = "打开所在文件夹", Icon = new FontIcon { Glyph = "\uE838" } };
+                miOpenFolder.IsEnabled = File.Exists(task.LocalPath);
+                miOpenFolder.Click += (_, _) => OpenPath(Path.GetDirectoryName(task.LocalPath));
+
+                var miDelete = new MenuFlyoutItem { Text = "删除任务", Icon = new FontIcon { Glyph = "\uE74D" } };
+                miDelete.Click += (_, _) => ViewModel.RemoveDownload(task);
+
+                flyout.Items.Add(miRetry);
+                flyout.Items.Add(miCopyUrl);
+                flyout.Items.Add(new MenuFlyoutSeparator());
+                flyout.Items.Add(miOpenFile);
+                flyout.Items.Add(miOpenFolder);
+                flyout.Items.Add(new MenuFlyoutSeparator());
+                flyout.Items.Add(miDelete);
+                flyout.Items.Add(new MenuFlyoutSeparator());
+            }
+
+            // 列表空白处右键也可清除已结束的任务
+            var miClear = new MenuFlyoutItem { Text = "清除已完成 / 失败的任务", Icon = new FontIcon { Glyph = "\uE894" } };
+            miClear.Click += (_, _) => ViewModel.ClearFinishedDownloads();
+            flyout.Items.Add(miClear);
+
+            var anchor = fe ?? sender as FrameworkElement;
+            if (anchor is null) return;
+            var pos = args.TryGetPosition(anchor, out var p) ? p : new Windows.Foundation.Point(0, 0);
+            flyout.ShowAt(anchor, new FlyoutShowOptions { Position = pos });
+            args.Handled = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "显示下载任务右键菜单失败");
+        }
+    }
+
+    /// <summary>用系统默认程序打开文件或文件夹。</summary>
+    private static void OpenPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = path, UseShellExecute = true });
+        }
+        catch { /* 路径不存在或无默认程序 */ }
+    }
+
     /// <summary>“查看详情”对话框：展示真实地址、类型/Content-Type、大小、来源页、响应头等。</summary>
     private async Task ShowItemDetailsAsync(SnifferResourceItem item)
     {

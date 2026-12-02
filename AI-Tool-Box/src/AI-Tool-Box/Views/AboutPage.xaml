@@ -29,7 +29,7 @@
                         <TextBlock TextWrapping="Wrap" LineHeight="24" FontSize="13" Foreground="#9FB6C6">
                             <Run Text="网页："/>多标签网址导航、书签/历史/下载、网页内链接自动新标签打开
                             <LineBreak/>
-                            <Run Text="AI："/>右侧栏 AI 辅助（OpenAI / Anthropic / Ollama）、AI 页面内答题、局域网 AI 服务
+                            <Run Text="AI："/>右侧栏 AI 辅助（OpenAI / Anthropic / 本地 AI 推理）、AI 页面内答题、局域网 AI 服务
                             <LineBreak/>
                             <Run Text="工具："/>本地 OCR（LiteParse2.0 引擎，图片/PDF + 带格式识别，11 种常用语言）、PDF 查看器（翻页/缩放/批注/裁剪/合并）、EPUB 阅读器
                             <LineBreak/>

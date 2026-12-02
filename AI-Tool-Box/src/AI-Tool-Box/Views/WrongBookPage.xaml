@@ -198,14 +198,7 @@
         <TextBlock x:Name="StatusText" Grid.Row="2" FontSize="12" Opacity="0.85" TextWrapping="Wrap"
                    Text="数据保存在 %LOCALAPPDATA%\AI-Tool-Box\wrongbook.json，卸载前请自行备份。"/>
 
-        <!-- 隐藏 WebView2 工具页：PDF 工具（裁剪单页 / 图片转 PDF / 合并） -->
-        <WebView2 x:Name="PdfToolWeb"
-                  Grid.Row="1"
-                  Width="1" Height="1"
-                  Opacity="0"
-                  IsHitTestVisible="False"
-                  Visibility="Collapsed"/>
-        <!-- 隐藏 WebView2：HTML/文本 → PDF 打印 -->
+        <!-- 隐藏 WebView2：HTML/文本 → PDF 打印（pdf 裁剪/图片转 PDF/合并 已迁移到纯 C# PDFsharp） -->
         <WebView2 x:Name="HtmlWeb"
                   Grid.Row="1"
                   Width="1" Height="1"

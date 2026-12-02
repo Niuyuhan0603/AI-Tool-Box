@@ -122,6 +122,10 @@ public sealed partial class WebShell : UserControl
     internal static Task<CoreWebView2Environment> GetSharedEnvironmentAsync()
         => _sharedEnvironmentTask ??= CoreWebView2Environment.CreateAsync().AsTask();
 
+    /// <summary>应用退出时丢弃共享环境引用，避免环境对象继续持有浏览器进程身份（仅在全部控件已关闭后调用）。</summary>
+    internal static void ResetSharedEnvironment()
+        => _sharedEnvironmentTask = null;
+
     /// <summary>指示是否有可用网页内容。</summary>
     public bool IsAvailable => _active?.CoreWebView2 is not null;
 
@@ -402,11 +406,20 @@ public sealed partial class WebShell : UserControl
 
     private async Task<bool> CreateTabAsync(string url)
     {
+        // 应用正在退出：不再新建 WebView2，避免关闭过程中又拉起内核进程
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            _logger.Information("应用正在退出，跳过新建标签页");
+            return false;
+        }
+
         var wv = new WebView2
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
+        // 先登记再看初始化是否成功：即使 Ensure 失败，退出时也能统一 Close 掉半初始化的控件
+        WebView2Lifecycle.Register(wv);
         try
         {
             // 使用进程内共享环境：与主壳同一 UserDataFolder / 浏览器进程，登录态（Cookie/Profile）天然共享
@@ -662,6 +675,7 @@ public sealed partial class WebShell : UserControl
                 WebViewHost.Children.Remove(wv);
             }
             // 尝试关闭 WebView2，释放底层资源
+            WebView2Lifecycle.Unregister(wv);
             try { wv.Close(); } catch { }
             // 切换到相邻标签
             _active = _tabs.Count > 0 ? _tabs[Math.Max(0, index - 1)] : null;
@@ -927,6 +941,7 @@ public sealed partial class WebShell : UserControl
                     }
                 }
                 catch { }
+                WebView2Lifecycle.Unregister(wv);
                 try { wv.Close(); } catch { }
             }
             _tabs.Clear();

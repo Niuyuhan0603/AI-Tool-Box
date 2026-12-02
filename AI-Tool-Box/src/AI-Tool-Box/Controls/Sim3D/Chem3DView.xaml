@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="AI_Tool_Box.Controls.Sim3D.Chem3DView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sim="using:AI_Tool_Box.Controls.Sim3D">
+
+    <Grid x:Name="Root" SizeChanged="OnRootSizeChanged">
+        <sim:Sim3DView x:Name="View"/>
+
+        <Border x:Name="Panel" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                Width="300" CornerRadius="8" Background="#E60E1620" BorderBrush="#22323F"
+                BorderThickness="1" Padding="10">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled"
+                          HorizontalScrollMode="Disabled">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="立体构象 / 分子构型" FontWeight="SemiBold" Foreground="#DCEEF7"/>
+                    <TextBlock x:Name="SourceText" FontSize="12" Foreground="#9FB3C8" TextWrapping="Wrap"
+                               Text="来源：—"/>
+                    <Button Content="重新生成立体构象" HorizontalAlignment="Stretch"
+                            Click="OnRegenerate"/>
+                    <TextBlock x:Name="InfoText" FontSize="11" Foreground="#7E96A6" TextWrapping="Wrap"
+                               Text="拖动=旋转 · 滚轮=缩放 · WASD=移动 · 空格/Shift=升降 · 方向键=转视角"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

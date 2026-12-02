@@ -1,4 +1,5 @@
 using AI_Tool_Box.Services;
+using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -16,6 +17,9 @@ public sealed partial class MessagingPage : Page
     private readonly IApiKeyService _keys;
     private readonly DispatcherQueue _dispatcher;
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例；Bot 自动回复使用）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     /// <summary>初始化页面。</summary>
     public MessagingPage()
     {
@@ -23,6 +27,8 @@ public sealed partial class MessagingPage : Page
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger ?? Serilog.Log.Logger;
         _bot = App.Services.GetRequiredService<IBotBridgeService>();
         _keys = App.Services.GetRequiredService<IApiKeyService>();
+        AiPicker = App.Services.GetRequiredService<AiModelPickerViewModel>();
+        AiPicker.RefreshProfiles();
         _dispatcher = DispatcherQueue.GetForCurrentThread() ?? DispatcherQueueController.CreateOnDedicatedThread().DispatcherQueue;
 
         TokenBox.Text = _keys.Load("telegram") ?? string.Empty;

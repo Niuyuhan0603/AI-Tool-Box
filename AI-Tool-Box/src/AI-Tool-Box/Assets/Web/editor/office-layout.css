@@ -1,0 +1,50 @@
+/* Fixed design coordinates, independently zoomed to the viewport. */
+html #paper.hv-presentation-mode {
+    width: var(--hv-slide-width, 960px) !important;
+    max-width: none !important; min-height: 0 !important; padding: 0 !important;
+    margin: 0 auto !important; background: transparent !important;
+    border-radius: 0 !important; box-shadow: none !important; box-sizing: border-box !important;
+}
+html #paper.hv-presentation-mode section.slide {
+    position: relative !important; box-sizing: border-box !important;
+    width: var(--hv-slide-width, 960px) !important; max-width: none !important;
+    height: var(--hv-slide-height, 540px) !important; min-height: 0 !important;
+    aspect-ratio: auto !important; margin: 0 !important; padding: 26px 30px;
+    overflow: hidden !important; background-color: #fff;
+    border: 0 !important; border-radius: 0 !important; box-shadow: 0 3px 16px #0003;
+}
+html #paper.hv-presentation-mode section.slide.hv-inactive-slide { display: none !important; }
+html.hv-office-export #paper.hv-presentation-mode section.slide { display: block !important; }
+html #paper.hv-docx-mode {
+    box-sizing: border-box !important; width: max-content !important;
+    max-width: none !important; min-height: 0 !important; padding: 0 !important;
+    margin: 0 auto !important; border-radius: 0 !important; overflow: visible !important;
+    background: transparent !important; box-shadow: none !important;
+    font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif; font-size: 12pt; line-height: 1.5;
+}
+html #paper.hv-docx-mode .hv-doc-page {
+    position: relative; box-sizing: border-box;
+    width: var(--hv-page-width, 210mm); min-height: var(--hv-page-height, 297mm);
+    padding: var(--hv-page-margin, 20mm); margin: 0 0 24px;
+    background: #fff; color: #111418; box-shadow: 0 3px 16px #0003; overflow: visible;
+}
+html #paper.hv-docx-mode .hv-doc-page::after {
+    content: '文档页'; position: absolute; bottom: 7mm; right: 12mm;
+    color: #94a3b8; font: 10px 'Microsoft YaHei', sans-serif; pointer-events: none;
+}
+html #paper.hv-docx-mode .hv-page-overflow { outline: 2px solid #d97706; }
+html[data-office-mode='document'] #wrap, html[data-office-mode='presentation'] #wrap {
+    background: #334155; padding: 24px 24px 36px !important;
+}
+#paper .page-break { break-before: page; border: 0; height: 0; margin: 0; padding: 0; }
+#paper .slide-notes { display: none; }
+@media print {
+    @page { margin: 0; }
+    html #paper.hv-docx-mode, html #paper.hv-presentation-mode { width: auto !important; zoom: 1 !important; }
+    html #paper.hv-docx-mode .hv-doc-page { margin: 0; box-shadow: none; break-after: page; }
+    html #paper.hv-docx-mode .hv-doc-page:last-child { break-after: auto; }
+    html #paper.hv-presentation-mode section.slide { display: block !important; break-after: page; margin: 0 !important; box-shadow: none; }
+    html #paper.hv-presentation-mode section.slide:last-child { break-after: auto; }
+    #paper .page-break { break-before: auto; }
+    #paper section.slide::before, #paper .hv-doc-page::after, .hvx-tb-handle, #hvx-page-ring { display: none !important; }
+}

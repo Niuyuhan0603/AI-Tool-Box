@@ -6,6 +6,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Serilog;
+using System.Text.Json;
+using Windows.Foundation;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
@@ -38,6 +40,286 @@ public sealed partial class OcrPage : Page
         PdfScroller.PointerWheelChanged += OnPdfScrollerPointerWheelChanged;
         // 首次显示 PDF 时窗口可能尚未完成布局，等尺寸就绪后再做一次“适应宽度”
         PdfScroller.SizeChanged += OnPdfScrollerSizeChanged;
+
+        // 悬浮球：拖拽移动 + 点击展开菜单；位置持久化到 %LOCALAPPDATA%\AI-Tool-Box\ocr_fab_pos.json
+        // Button 自身会处理指针事件，这里用 handledEventsToo 确保拖拽逻辑总被调用
+        OcrFab.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnFabPointerPressed), handledEventsToo: true);
+        OcrFab.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnFabPointerMoved), handledEventsToo: true);
+        OcrFab.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnFabPointerReleased), handledEventsToo: true);
+        OcrFab.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnFabPointerCaptureLost), handledEventsToo: true);
+        OcrFab.Click += OnFabClick;
+        RootGrid.SizeChanged += OnRootGridSizeChanged;
+        FabMenuPanel.SizeChanged += OnFabMenuSizeChanged;
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
+    }
+
+    // ==================== 悬浮球（FAB）：拖拽 / 位置持久化 / 功能菜单 ====================
+
+    private const double FabSize = 52;
+    private const double FabEdgeMargin = 24;
+    private const double FabMinEdge = 8;
+    private const double FabDragThreshold = 4;
+    private const double MenuGap = 12;
+
+    private static readonly string FabPositionPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AI-Tool-Box", "ocr_fab_pos.json");
+
+    private bool _fabPointerCaptured;
+    private bool _fabMoved;
+    private bool _fabPositionInitialized;
+    private bool _fabMenuOpen;
+    private bool _updatingMenuLayout;
+    private uint _fabPointerId;
+    private Point _fabPressPoint;
+    private double _fabStartLeft;
+    private double _fabStartTop;
+
+    private void OnPageLoaded(object sender, RoutedEventArgs e) => EnsureFabPosition();
+
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_fabPositionInitialized) SaveFabPosition();
+        CloseFabMenu();
+    }
+
+    /// <summary>首次布局就绪后恢复上次位置，否则放到右下角（距边 24）。</summary>
+    private void EnsureFabPosition()
+    {
+        if (_fabPositionInitialized || RootGrid.ActualWidth <= 0 || RootGrid.ActualHeight <= 0) return;
+        _fabPositionInitialized = true;
+
+        if (TryLoadFabPosition(out var left, out var top))
+        {
+            SetFabPosition(left, top);
+        }
+        else
+        {
+            SetFabPosition(
+                RootGrid.ActualWidth - FabSize - FabEdgeMargin,
+                RootGrid.ActualHeight - FabSize - FabEdgeMargin);
+        }
+
+        OcrFab.Opacity = 1;
+    }
+
+    private void OnRootGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        EnsureFabPosition();
+        if (!_fabPositionInitialized) return;
+
+        var left = Canvas.GetLeft(OcrFab);
+        var top = Canvas.GetTop(OcrFab);
+        if (!double.IsNaN(left) && !double.IsNaN(top)) SetFabPosition(left, top);
+        if (_fabMenuOpen) UpdateFabMenuLayout();
+    }
+
+    /// <summary>把悬浮球放到指定位置并限制在窗口可视区内。</summary>
+    private void SetFabPosition(double left, double top)
+    {
+        var maxLeft = Math.Max(FabMinEdge, RootGrid.ActualWidth - FabSize - FabMinEdge);
+        var maxTop = Math.Max(FabMinEdge, RootGrid.ActualHeight - FabSize - FabMinEdge);
+        Canvas.SetLeft(OcrFab, Math.Clamp(left, FabMinEdge, maxLeft));
+        Canvas.SetTop(OcrFab, Math.Clamp(top, FabMinEdge, maxTop));
+    }
+
+    private void OnFabPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(OcrFab).Properties.IsLeftButtonPressed) return;
+
+        _fabPointerCaptured = true;
+        _fabMoved = false;
+        _fabPointerId = e.Pointer.PointerId;
+        _fabPressPoint = e.GetCurrentPoint(RootGrid).Position;
+        _fabStartLeft = Canvas.GetLeft(OcrFab);
+        _fabStartTop = Canvas.GetTop(OcrFab);
+        if (double.IsNaN(_fabStartLeft)) _fabStartLeft = 0;
+        if (double.IsNaN(_fabStartTop)) _fabStartTop = 0;
+        OcrFab.CapturePointer(e.Pointer);
+    }
+
+    private void OnFabPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_fabPointerCaptured || e.Pointer.PointerId != _fabPointerId) return;
+
+        var position = e.GetCurrentPoint(RootGrid).Position;
+        var dx = position.X - _fabPressPoint.X;
+        var dy = position.Y - _fabPressPoint.Y;
+        if (!_fabMoved && (Math.Abs(dx) > FabDragThreshold || Math.Abs(dy) > FabDragThreshold))
+        {
+            _fabMoved = true;
+        }
+
+        if (!_fabMoved) return;
+
+        SetFabPosition(_fabStartLeft + dx, _fabStartTop + dy);
+        e.Handled = true;
+    }
+
+    private void OnFabPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_fabPointerCaptured || e.Pointer.PointerId != _fabPointerId) return;
+
+        _fabPointerCaptured = false;
+        OcrFab.ReleasePointerCapture(e.Pointer);
+
+        if (_fabMoved)
+        {
+            SaveFabPosition();
+            if (_fabMenuOpen) UpdateFabMenuLayout();
+        }
+    }
+
+    private void OnFabPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        _fabPointerCaptured = false;
+    }
+
+    /// <summary>点击（非拖动）展开/收起菜单；拖动结束后的 Click 直接忽略。</summary>
+    private void OnFabClick(object sender, RoutedEventArgs e)
+    {
+        if (_fabMoved)
+        {
+            _fabMoved = false;
+            return;
+        }
+
+        if (_fabMenuOpen) CloseFabMenu();
+        else OpenFabMenu();
+    }
+
+    private void OpenFabMenu()
+    {
+        _fabMenuOpen = true;
+        FabMenuPanel.Visibility = Visibility.Visible;
+        OcrFabRotation.Angle = 45; // 加号旋转成关闭态，提示当前已展开
+        UpdateFabMenuLayout();
+        // 完成一次布局后再聚焦菜单首个动作，键盘用户可直接 Tab 在菜单内移动
+        FabMenuPanel.UpdateLayout();
+        PickImageButton.Focus(FocusState.Keyboard);
+    }
+
+    private void CloseFabMenu()
+    {
+        if (!_fabMenuOpen) return;
+        _fabMenuOpen = false;
+        FabMenuPanel.Visibility = Visibility.Collapsed;
+        OcrFabRotation.Angle = 0;
+        OcrFab.Focus(FocusState.Programmatic);
+    }
+
+    private void OnCloseMenuClick(object sender, RoutedEventArgs e) => CloseFabMenu();
+
+    /// <summary>Esc 关闭菜单（ComboBox 下拉打开时第一次 Esc 先关闭下拉，符合同类交互习惯）。</summary>
+    private void OnMenuKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Escape || !_fabMenuOpen) return;
+        e.Handled = true;
+        CloseFabMenu();
+    }
+
+    /// <summary>菜单内容高度变化（如展开设置）后重新贴合悬浮球，避免超出窗口可视区。</summary>
+    private void OnFabMenuSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_fabMenuOpen || _updatingMenuLayout) return;
+        // 延后到本次布局结束再校正，避免在布局回调内重复 Measure
+        DispatcherQueue.TryEnqueue(UpdateFabMenuLayout);
+    }
+
+    /// <summary>菜单贴近悬浮球展开，并整体限制在窗口可视区内（窗口过窄/过矮时自动滚动）。</summary>
+    private void UpdateFabMenuLayout()
+    {
+        if (_updatingMenuLayout) return;
+        _updatingMenuLayout = true;
+        try
+        {
+            var viewportWidth = RootGrid.ActualWidth;
+            var viewportHeight = RootGrid.ActualHeight;
+            if (viewportWidth <= 0 || viewportHeight <= 0) return;
+
+            // 菜单始终限制在窗口可视区内：窗口越小，菜单越窄/越矮，内容通过内部 ScrollViewer 滚动查看
+            const double edge = 12;
+            var availableWidth = Math.Max(1, viewportWidth - edge * 2);
+            var availableHeight = Math.Max(1, viewportHeight - edge * 2);
+            FabMenuPanel.MaxWidth = availableWidth;
+            FabMenuPanel.MaxHeight = availableHeight;
+            FabMenuPanel.Width = Math.Min(400, availableWidth);
+
+            FabMenuPanel.Measure(new Size(availableWidth, availableHeight));
+            var menuWidth = FabMenuPanel.DesiredSize.Width > 0 ? FabMenuPanel.DesiredSize.Width : FabMenuPanel.Width;
+            var menuHeight = FabMenuPanel.DesiredSize.Height > 0
+                ? FabMenuPanel.DesiredSize.Height
+                : Math.Min(480, availableHeight);
+
+            var fabLeft = Canvas.GetLeft(OcrFab);
+            var fabTop = Canvas.GetTop(OcrFab);
+            if (double.IsNaN(fabLeft)) fabLeft = viewportWidth - FabSize - FabEdgeMargin;
+            if (double.IsNaN(fabTop)) fabTop = viewportHeight - FabSize - FabEdgeMargin;
+
+            // 悬浮球在右半屏 → 菜单放左侧，反之放右侧；竖直方向让菜单底边与悬浮球底边对齐
+            var left = fabLeft + FabSize / 2 > viewportWidth / 2
+                ? fabLeft - menuWidth - MenuGap
+                : fabLeft + FabSize + MenuGap;
+            left = Math.Clamp(left, edge, Math.Max(edge, viewportWidth - menuWidth - edge));
+
+            var top = Math.Clamp(
+                fabTop + FabSize - menuHeight,
+                edge,
+                Math.Max(edge, viewportHeight - menuHeight - edge));
+
+            Canvas.SetLeft(FabMenuPanel, left);
+            Canvas.SetTop(FabMenuPanel, top);
+        }
+        finally
+        {
+            _updatingMenuLayout = false;
+        }
+    }
+
+    private sealed class FabPositionState
+    {
+        public double Left { get; set; }
+        public double Top { get; set; }
+    }
+
+    private static bool TryLoadFabPosition(out double left, out double top)
+    {
+        left = 0;
+        top = 0;
+        try
+        {
+            if (!File.Exists(FabPositionPath)) return false;
+            var state = JsonSerializer.Deserialize<FabPositionState>(File.ReadAllText(FabPositionPath));
+            if (state is null || double.IsNaN(state.Left) || double.IsNaN(state.Top)) return false;
+            left = state.Left;
+            top = state.Top;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void SaveFabPosition()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(FabPositionPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            var state = new FabPositionState
+            {
+                Left = Canvas.GetLeft(OcrFab),
+                Top = Canvas.GetTop(OcrFab),
+            };
+            File.WriteAllText(FabPositionPath, JsonSerializer.Serialize(state));
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "保存 OCR 悬浮球位置失败");
+        }
     }
 
     // ==================== PDF 多页预览（Windows.Data.Pdf 渲染，镜像 PdfViewerPage） ====================

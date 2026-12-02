@@ -44,6 +44,18 @@
                                 Command="{x:Bind ViewModel.SummarizeCommand}"/>
                         <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="20" Height="20"
                                       VerticalAlignment="Center"/>
+                        <!-- AI 厂商 / 模型选择：与全局选择器同步；整行可横向滚动，不挤压现有控件 -->
+                        <TextBlock Text="AI 厂商" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                        <ComboBox MinWidth="140" PlaceholderText="选择厂商"
+                                  ItemsSource="{x:Bind ViewModel.AiPicker.Profiles, Mode=OneWay}"
+                                  SelectedItem="{x:Bind ViewModel.AiPicker.SelectedProfile, Mode=TwoWay}"
+                                  DisplayMemberPath="DisplayName"
+                                  ToolTipService.ToolTip="{x:Bind ViewModel.AiPicker.StatusText, Mode=OneWay}"/>
+                        <TextBlock Text="模型" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                        <ComboBox MinWidth="120" IsEditable="True" PlaceholderText="选择或输入模型"
+                                  ItemsSource="{x:Bind ViewModel.AiPicker.Models, Mode=OneWay}"
+                                  Text="{x:Bind ViewModel.AiPicker.SelectedModel, Mode=TwoWay}"/>
+                        <Button Content="刷新模型" Command="{x:Bind ViewModel.AiPicker.RefreshModelsCommand}"/>
                     </StackPanel>
                 </ScrollViewer>
 

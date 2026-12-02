@@ -1,5 +1,6 @@
 using AI_Tool_Box.Controls;
 using AI_Tool_Box.Services;
+using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,7 +8,9 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Windows.Storage;
@@ -22,18 +25,101 @@ public sealed partial class MoleculePage : Page
     private readonly IAiQuickService _ai;
     private bool _webReady;
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     /// <summary>初始化页面。</summary>
     public MoleculePage()
     {
         InitializeComponent();
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger ?? Serilog.Log.Logger;
         _ai = App.Services.GetRequiredService<IAiQuickService>();
+        AiPicker = App.Services.GetRequiredService<AiModelPickerViewModel>();
+        AiPicker.RefreshProfiles();
         Loaded += OnLoaded;
+        Chem3D.FullscreenChanged += OnChem3DFullscreen;
+        Unloaded += (_, _) => { if (Chem3D.IsFullscreen) Chem3D.SetFullscreen(false); };
         _logger.Information("MoleculePage 已加载");
+    }
+
+    // ==================== 3D 模式 ====================
+
+    private void OnThreeDModeToggle(object sender, RoutedEventArgs e)
+    {
+        bool on = ThreeDToggle.IsChecked == true;
+        Chem3D.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        BodyGrid.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        StatusText.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        // 通知 WebView 进入/退出 3D：进入时推送当前结构，退出时停止推送
+        if (_webReady && Preview.CoreWebView2 is not null)
+            Preview.CoreWebView2.PostWebMessageAsJson(
+                JsonSerializer.Serialize(new { type = "enable3d", on }));
+        if (!on && Chem3D.IsFullscreen) Chem3D.SetFullscreen(false);
+    }
+
+    private void OnChem3DFullscreen(object? sender, bool fs)
+    {
+        Grid.SetRow(Chem3D, fs ? 0 : 1);
+        Grid.SetRowSpan(Chem3D, fs ? 3 : 1);
+        RootGrid.Padding = fs ? new Thickness(0) : new Thickness(16, 12, 16, 12);
+        RootGrid.RowSpacing = fs ? 0 : 10;
+    }
+
+    /// <summary>把 WebView 推来的当前结构（分子图 / 配合物）转发给 Chem3DView 做立体渲染。</summary>
+    private void HandleMol3d(JsonElement root)
+    {
+        var kind = GetString(root, "kind");
+        if (kind == "builder")
+        {
+            var elements = new List<string>();
+            if (root.TryGetProperty("atoms", out var atomsEl) && atomsEl.ValueKind == JsonValueKind.Array)
+                foreach (var a in atomsEl.EnumerateArray())
+                    elements.Add(a.TryGetProperty("el", out var el) ? (el.GetString() ?? "C") : "C");
+
+            var bonds = new List<(int, int, int)>();
+            if (root.TryGetProperty("bonds", out var bondsEl) && bondsEl.ValueKind == JsonValueKind.Array)
+                foreach (var b in bondsEl.EnumerateArray())
+                {
+                    int a = b.TryGetProperty("a", out var aEl) ? aEl.GetInt32() : -1;
+                    int bb = b.TryGetProperty("b", out var bEl) ? bEl.GetInt32() : -1;
+                    int order = b.TryGetProperty("order", out var oEl) ? oEl.GetInt32() : 1;
+                    bonds.Add((a, bb, order));
+                }
+            Chem3D.SetBuilderGraph(elements, bonds);
+        }
+        else if (kind == "complex")
+        {
+            var metal = GetString(root, "metal");
+            var sites = new List<(string, float, float, float)>();
+            if (root.TryGetProperty("sites", out var sitesEl) && sitesEl.ValueKind == JsonValueKind.Array)
+                foreach (var st in sitesEl.EnumerateArray())
+                {
+                    var ligand = st.TryGetProperty("ligand", out var lEl) ? (lEl.GetString() ?? "L") : "L";
+                    float x = 0, y = 0, z = 0;
+                    if (st.TryGetProperty("pos", out var posEl) && posEl.ValueKind == JsonValueKind.Array)
+                    {
+                        var arr = new List<double>();
+                        foreach (var c in posEl.EnumerateArray()) arr.Add(c.GetDouble());
+                        if (arr.Count >= 3) { x = (float)arr[0]; y = (float)arr[1]; z = (float)arr[2]; }
+                    }
+                    sites.Add((ligand, x, y, z));
+                }
+            Chem3D.SetComplex(metal, sites);
+        }
+        else
+        {
+            Chem3D.Clear();
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            return;
+        }
+
+        WebView2Lifecycle.Register(Preview);
         try
         {
             var env = await WebShell.GetSharedEnvironmentAsync();
@@ -131,6 +217,10 @@ public sealed partial class MoleculePage : Page
                         StatusText.Text = $"已根据画布结构生成 SMILES：{built}";
                     }
                     break;
+
+                case "mol3d":
+                    HandleMol3d(root);
+                    break;
             }
         }
         catch (Exception ex)
@@ -219,8 +309,10 @@ public sealed partial class MoleculePage : Page
         BusyRing.IsActive = true;
         try
         {
-            StatusText.Text = $"AI（{_ai.Describe()}）转换中…";
+            StatusText.Text = $"AI（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）转换中…";
             var smiles = await _ai.AskAsync(
+                AiPicker.EffectiveProfile ?? throw new InvalidOperationException("未选择 AI 提供商，请在上方选择厂商。"),
+                AiPicker.EffectiveModel,
                 "你是化学信息学助手。把用户给出的化学名称（中文/英文/IUPAC）转换为标准 SMILES。只输出 SMILES 字符串本身，不要解释、不要代码块。若无法确定，输出 UNKNOWN。",
                 name);
             smiles = smiles.Trim().Trim('`').Replace("```", string.Empty).Trim();
@@ -255,9 +347,11 @@ public sealed partial class MoleculePage : Page
         BusyRing.IsActive = true;
         try
         {
-            AiOutput.Text = $"AI（{_ai.Describe()}）分析中…";
+            AiOutput.Text = $"AI（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）分析中…";
             var content = $"SMILES：{smiles}\n名称：{NameBox.Text}\n分子信息：{InfoText.Text}";
             AiOutput.Text = await _ai.AskAsync(
+                AiPicker.EffectiveProfile ?? throw new InvalidOperationException("未选择 AI 提供商，请在上方选择厂商。"),
+                AiPicker.EffectiveModel,
                 "你是化学老师。请根据 SMILES 说明：1) 中文名称与常见用途；2) 官能团与结构特征；3) 主要物理化学性质；4) 安全注意事项。用中文 Markdown 简要输出。",
                 content);
             StatusText.Text = "AI 解释完成。";

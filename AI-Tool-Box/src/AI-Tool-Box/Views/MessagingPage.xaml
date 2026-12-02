@@ -40,6 +40,24 @@
 
                     <TextBlock x:Name="BotStatusText" Text="未启动" Opacity="0.85" FontSize="12"/>
 
+                    <!-- AI 回复使用的厂商 / 模型：与全局选择器同步 -->
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                  HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                    ToolTipService.ToolTip="{x:Bind AiPicker.StatusText, Mode=OneWay}">
+                            <TextBlock Text="AI 厂商" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                            <ComboBox MinWidth="140" PlaceholderText="选择厂商"
+                                      ItemsSource="{x:Bind AiPicker.Profiles, Mode=OneWay}"
+                                      SelectedItem="{x:Bind AiPicker.SelectedProfile, Mode=TwoWay}"
+                                      DisplayMemberPath="DisplayName"/>
+                            <TextBlock Text="模型" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
+                            <ComboBox MinWidth="120" IsEditable="True" PlaceholderText="选择或输入模型"
+                                      ItemsSource="{x:Bind AiPicker.Models, Mode=OneWay}"
+                                      Text="{x:Bind AiPicker.SelectedModel, Mode=TwoWay}"/>
+                            <Button Content="刷新模型" Command="{x:Bind AiPicker.RefreshModelsCommand}"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
                     <TextBlock Text="运行日志" FontWeight="SemiBold" Margin="0,4,0,0"/>
                     <TextBox x:Name="BotLogBox" AcceptsReturn="True" TextWrapping="Wrap" IsReadOnly="True"
                              Height="160" FontFamily="Consolas" FontSize="12"

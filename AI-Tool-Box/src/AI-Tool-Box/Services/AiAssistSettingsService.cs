@@ -36,24 +36,58 @@ public sealed class AiAssistSettingsService : IAiAssistSettingsService
     }
 
     /// <summary>
-    /// 从本机 Ollama /api/tags 读取实际已安装模型；档案里记录的模型不存在时改用第一个真实模型。
-    /// 本机服务不可用（未启动 Ollama）则保持原值不动。
+    /// 从本机读取实际可用模型（回环地址直接枚举本地 GGUF，远端免鉴权服务走 /api/tags）；
+    /// 档案里记录的模型不存在时改用第一个真实模型。本机无模型则保持原值不动。
     /// </summary>
     private async Task HealLocalModelsAsync()
     {
-        var changed = false;
+        var changed = BackfillProfileModels();
+        changed |= RebrandLegacyProfiles();
         foreach (var profile in Settings.Profiles.Where(p => p.NoKeyRequired))
         {
-            var models = await OllamaService.ListModelsAtAsync(profile.BaseUrl);
+            var models = OllamaService.IsLoopbackEndpoint(profile.BaseUrl)
+                ? LocalModelCatalog.EnumerateModelNames()
+                : (IReadOnlyList<string>)await OllamaService.ListModelsAtAsync(profile.BaseUrl);
             if (models.Count == 0) continue;
             if (models.Contains(profile.DefaultModel ?? string.Empty)) continue;
 
             profile.DefaultModel = models[0];
             changed = true;
-            _logger.Information("本地模型自动校正：{Profile} → {Model}（本机已安装 {Count} 个）",
+            _logger.Information("本地模型自动校正：{Profile} → {Model}（本机可用 {Count} 个）",
                 profile.DisplayName, models[0], models.Count);
         }
         if (changed) Save();
+    }
+
+    /// <summary>旧版本档案只记录了 DefaultModel：按基地址从预置表补齐 Models，供各页选择器显示。</summary>
+    private bool BackfillProfileModels()
+    {
+        var changed = false;
+        foreach (var p in Settings.Profiles)
+        {
+            if (p.Models.Count > 0 || p.NoKeyRequired) continue;
+            var preset = AiProviderPresets.All.FirstOrDefault(x =>
+                !x.NoKeyRequired &&
+                string.Equals(x.BaseUrl.TrimEnd('/'), (p.BaseUrl ?? string.Empty).TrimEnd('/'),
+                    StringComparison.OrdinalIgnoreCase));
+            if (preset is null || preset.Models.Count == 0) continue;
+            p.Models.AddRange(preset.Models);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>旧版本把本地档案命名为“本地 Ollama（免鉴权）”，现已改为“本地 AI 推理（免鉴权）”。</summary>
+    private bool RebrandLegacyProfiles()
+    {
+        var changed = false;
+        foreach (var p in Settings.Profiles.Where(p => p.NoKeyRequired))
+        {
+            if (!p.DisplayName.Contains("本地 Ollama", StringComparison.Ordinal)) continue;
+            p.DisplayName = "本地 AI 推理（免鉴权）";
+            changed = true;
+        }
+        return changed;
     }
 
     private AiAssistSettings Load()

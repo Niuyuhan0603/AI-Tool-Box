@@ -148,6 +148,21 @@ public partial class SnifferViewModel : ObservableObject
     partial void OnSelectedResourceChanged(SnifferResourceItem? value)
         => DownloadSelectedCommand.NotifyCanExecuteChanged();
 
+    /// <summary>右键删除某条下载任务；进行中的会先取消（用户需求 2）。</summary>
+    public void RemoveDownload(SnifferDownloadTask task)
+    {
+        if (task is null) return;
+        _sniffer.RemoveDownload(task);
+        Status = $"已移除下载任务：{task.Title}";
+    }
+
+    /// <summary>清除所有已完成 / 失败的下载任务（保留进行中的）。</summary>
+    public void ClearFinishedDownloads()
+    {
+        _sniffer.ClearFinishedDownloads();
+        Status = "已清除已完成 / 失败的下载任务。";
+    }
+
     partial void OnIsScanningPageChanged(bool value)
         => ScanCurrentPageCommand.NotifyCanExecuteChanged();
 }

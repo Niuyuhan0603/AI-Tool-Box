@@ -8,7 +8,7 @@ using System.Net.Http.Headers;
 
 namespace AI_Tool_Box.Views;
 
-/// <summary>自动答题页：离线（手动拾取区域 + 本机 Ollama 生成代码 + 自动提交）与联网（AI 驱动浏览器控制器）两种模式。
+/// <summary>自动答题页：离线（手动拾取区域 + 本地 AI 推理生成代码 + 自动提交）与联网（AI 驱动浏览器控制器）两种模式。
 /// 右侧内嵌 WebShell，用于页面拾取与自动操作。</summary>
 public sealed partial class AutoAnswerPage : Page
 {
@@ -202,7 +202,21 @@ public sealed partial class AutoAnswerPage : Page
             _assist.Save();
             _logger.Information("联网自动答题改用 API 档案：{Name}", choice.Profile.DisplayName);
         }
+        OnlineModelBox.ItemsSource = GetModelCandidates(choice.Profile);
+        OnlineModelBox.Text = choice.Profile.DefaultModel;
         Log($"联网答题 API：{choice.Display}");
+    }
+
+    /// <summary>档案的模型候选：已保存的优先，否则按基地址匹配内置预置表，最后退回默认模型。</summary>
+    private static IReadOnlyList<string> GetModelCandidates(AiAssistProfile profile)
+    {
+        if (profile.Models.Count > 0) return profile.Models;
+        var preset = AiProviderPresets.All.FirstOrDefault(p =>
+            !p.NoKeyRequired &&
+            string.Equals(p.BaseUrl.TrimEnd('/'), (profile.BaseUrl ?? string.Empty).TrimEnd('/'),
+                StringComparison.OrdinalIgnoreCase));
+        if (preset is not null && preset.Models.Count > 0) return preset.Models;
+        return string.IsNullOrWhiteSpace(profile.DefaultModel) ? Array.Empty<string>() : [profile.DefaultModel];
     }
 
     // ===== 设置读写 =====
@@ -220,10 +234,12 @@ public sealed partial class AutoAnswerPage : Page
         SubmitSelectorBox.Text = site.SubmitSelector;
         ErrorSelectorBox.Text = site.ErrorRegionSelector;
 
-        BaseUrlBox.Text = s.OllamaBaseUrl;
+        BaseUrlBox.Text = IsLocalEndpoint(s.OllamaBaseUrl) ? string.Empty : s.OllamaBaseUrl;
         RunCountBox.Value = s.RunCount;
         MaxStepsBox.Value = s.MaxSteps;
         ModelBox.Text = s.OllamaModel;
+
+        UpdateContextUi();
     }
 
     private void SaveUiToSettings()
@@ -239,7 +255,9 @@ public sealed partial class AutoAnswerPage : Page
         site.ErrorRegionSelector = ErrorSelectorBox.Text?.Trim() ?? string.Empty;
 
         var s = _settings.Settings;
-        s.OllamaBaseUrl = string.IsNullOrWhiteSpace(BaseUrlBox.Text) ? "http://localhost:11434" : BaseUrlBox.Text.Trim();
+        s.OllamaBaseUrl = string.IsNullOrWhiteSpace(BaseUrlBox.Text)
+            ? "inproc://llamasharp"
+            : BaseUrlBox.Text.Trim();
         s.RunCount = Math.Max(1, ToInt(RunCountBox.Value, 1));
         s.MaxSteps = Math.Max(1, ToInt(MaxStepsBox.Value, 30));
         s.OllamaModel = ModelBox.Text?.Trim() ?? string.Empty;
@@ -249,15 +267,182 @@ public sealed partial class AutoAnswerPage : Page
 
     private static int ToInt(double v, int fallback) => double.IsNaN(v) ? fallback : (int)v;
 
-    // ===== Ollama 模型列表 =====
+    // ===== 题库 / 上下文（本机 JSON，离线推理与联网 API 共用） =====
+    private void UpdateContextUi()
+    {
+        ContextCountText.Text = $"{_settings.Context.Count} 条";
+        ContextPathText.Text = _settings.Context.FilePath;
+    }
+
+    private void OnSaveContextClick(object sender, RoutedEventArgs e)
+    {
+        _settings.Context.Save();
+        UpdateContextUi();
+        Log($"题库已保存到本机：{_settings.Context.FilePath}");
+    }
+
+    private void OnReloadContextClick(object sender, RoutedEventArgs e)
+    {
+        _settings.Context.Load();
+        UpdateContextUi();
+        Log($"已从本机重新加载题库：{_settings.Context.Count} 条。");
+    }
+
+    private void OnAddContextItemClick(object sender, RoutedEventArgs e)
+    {
+        var question = ContextQuestionBox.Text?.Trim() ?? string.Empty;
+        if (question.Length == 0)
+        {
+            Log("请先填写题目内容再保存用例。");
+            return;
+        }
+
+        _settings.Context.AddOrUpdate(new AutoAnswerContextItem
+        {
+            Title = ContextTitleBox.Text?.Trim() ?? string.Empty,
+            Question = question,
+            Answer = ContextAnswerBox.Text?.Trim() ?? string.Empty,
+            Tags = ContextTagsBox.Text?.Trim() ?? string.Empty
+        });
+
+        ContextTitleBox.Text = string.Empty;
+        ContextQuestionBox.Text = string.Empty;
+        ContextAnswerBox.Text = string.Empty;
+        ContextTagsBox.Text = string.Empty;
+        UpdateContextUi();
+        Log($"已保存用例到本机题库（共 {_settings.Context.Count} 条）。");
+    }
+
+    private async void OnImportContextClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker
+            {
+                ViewMode = Windows.Storage.Pickers.PickerViewMode.List,
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary
+            };
+            picker.FileTypeFilter.Add(".json");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            var json = await Windows.Storage.FileIO.ReadTextAsync(file);
+            var n = _settings.Context.ImportFromJson(json);
+            UpdateContextUi();
+            Log($"已从 {file.Name} 导入题库：合并 {n} 条，当前共 {_settings.Context.Count} 条。");
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "导入答题上下文失败");
+            Log($"导入题库失败：{ex.Message}");
+        }
+    }
+
+    private async void OnExportContextClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = $"auto_answer_context_{DateTime.Now:yyyyMMdd_HHmm}"
+            };
+            picker.FileTypeChoices.Add("JSON 题库", new List<string> { ".json" });
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+
+            await Windows.Storage.FileIO.WriteTextAsync(file, _settings.Context.ExportToJson());
+            Log($"题库已导出：{file.Path}（共 {_settings.Context.Count} 条，可直接分享给他人导入）。");
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "导出答题上下文失败");
+            Log($"导出题库失败：{ex.Message}");
+        }
+    }
+
+    private async void OnClearContextClick(object sender, RoutedEventArgs e)
+    {
+        if (_settings.Context.Count == 0)
+        {
+            Log("本机题库已是空的。");
+            return;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "清空题库",
+                Content = $"将删除本机保存的 {_settings.Context.Count} 条用例，且不可撤销。是否继续？",
+                PrimaryButtonText = "清空",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            _settings.Context.Clear();
+            UpdateContextUi();
+            Log("已清空本机题库上下文。");
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "清空答题上下文失败");
+            Log($"清空题库失败：{ex.Message}");
+        }
+    }
+
+    // ===== 登录态检查 =====
+    private async void OnCheckLoginClick(object sender, RoutedEventArgs e)
+    {
+        if (!_web.IsAvailable)
+        {
+            Log("当前没有打开的网页：请先在右侧浏览器打开题目页面。");
+            return;
+        }
+        try
+        {
+            var pageText = await _web.GetContentAsync();
+            var state = AutoAnswerLoginDetector.Detect(pageText);
+            Log(state switch
+            {
+                AutoAnswerLoginState.LoggedIn => "登录态检查：已登录。",
+                AutoAnswerLoginState.LoggedOut => "登录态检查：未登录，请先在右侧浏览器登录后再自动答题。",
+                _ => "登录态检查：无法判定（页面缺少登录/退出标记）；仍可尝试运行，但提交可能失败。"
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "登录态检查失败");
+            Log($"登录态检查失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>空 / inproc:// / 回环地址：使用进程内推理，不依赖 11434。</summary>
+    private static bool IsLocalEndpoint(string? url) =>
+        string.IsNullOrWhiteSpace(url)
+        || url.StartsWith("inproc", StringComparison.OrdinalIgnoreCase)
+        || OllamaService.IsLoopbackEndpoint(url);
+
+    // ===== 本地 AI 模型列表 =====
     private async void OnRefreshModelsClick(object sender, RoutedEventArgs e) => await RefreshModelsAsync();
 
     private async Task RefreshModelsAsync()
     {
-        ModelStatusText.Text = "正在读取本机 Ollama 模型…";
+        ModelStatusText.Text = "正在读取本机已安装模型…";
         try
         {
-            _ollama.BaseUrl = string.IsNullOrWhiteSpace(BaseUrlBox.Text) ? "http://localhost:11434" : BaseUrlBox.Text.Trim();
+            if (!IsLocalEndpoint(BaseUrlBox.Text))
+            {
+                _ollama.BaseUrl = BaseUrlBox.Text!.Trim();
+            }
             var models = await _ollama.ListModelsAsync();
             var current = ModelBox.Text;
             ModelBox.ItemsSource = models;
@@ -265,8 +450,8 @@ public sealed partial class AutoAnswerPage : Page
             else if (models.Count > 0) ModelBox.Text = models[0];
 
             ModelStatusText.Text = models.Count == 0
-                ? "未读取到模型：请确认本机已运行 ollama serve 且已 pull 模型。"
-                : $"已读取 {models.Count} 个模型。";
+                ? "未读取到模型：请确认 Ollama 模型目录或 Assets\\models 中已有 GGUF 文件。"
+                : $"已读取 {models.Count} 个模型（进程内推理）。";
         }
         catch (Exception ex)
         {
@@ -354,7 +539,7 @@ public sealed partial class AutoAnswerPage : Page
         if (string.IsNullOrWhiteSpace(site.UrlTemplate)) { Log("请填写题组网址规律。"); return; }
         if (string.IsNullOrWhiteSpace(site.TypeSelector)) { Log("请先拾取「代码输入区」。"); return; }
         if (string.IsNullOrWhiteSpace(site.SubmitSelector)) { Log("请先拾取「提交按钮」。"); return; }
-        if (string.IsNullOrWhiteSpace(s.OllamaModel)) { Log("请先在「本机 Ollama」中选择或填写模型。"); return; }
+        if (string.IsNullOrWhiteSpace(s.OllamaModel)) { Log("请先在「本地 AI 推理」中选择或填写模型。"); return; }
         if (!_web.IsAvailable) { Log("当前没有打开的网页，请先在右侧打开题目页。"); return; }
 
         _runCts = new CancellationTokenSource();
@@ -394,13 +579,25 @@ public sealed partial class AutoAnswerPage : Page
         }
 
         SaveUiToSettings();
+        // 联网模式使用当前选中的 API 档案 + 模型（浏览器控制器走 IAiQuickService 的全局选中档案）
+        if (OnlineApiSelector.SelectedItem is ApiChoice onlineChoice &&
+            !string.IsNullOrWhiteSpace(OnlineModelBox.Text))
+        {
+            onlineChoice.Profile.DefaultModel = OnlineModelBox.Text.Trim();
+            _assist.Save();
+        }
         _runCts = new CancellationTokenSource();
         SetRunning(true, online: true);
         var progress = new Progress<string>(Log);
 
         try
         {
-            var result = await _browser.RunAsync(goal, _settings.Settings.MaxSteps, progress, _runCts.Token);
+            // 远端 API 链路：同样把本机题库/上下文拼进目标（与离线推理共用同一份文件）
+            var context = _settings.Context.BuildPrompt(goal);
+            var fullGoal = string.IsNullOrWhiteSpace(context) ? goal : goal + "\n\n" + context;
+            if (!string.IsNullOrWhiteSpace(context)) Log($"已注入本机题库上下文（{_settings.Context.Count} 条）。");
+
+            var result = await _browser.RunAsync(fullGoal, _settings.Settings.MaxSteps, progress, _runCts.Token);
             Log($"结束：{result}");
         }
         catch (Exception ex)

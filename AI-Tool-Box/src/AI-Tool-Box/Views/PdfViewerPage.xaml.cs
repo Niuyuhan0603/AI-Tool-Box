@@ -1,4 +1,3 @@
-using AI_Tool_Box.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,9 +6,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
-using Microsoft.Web.WebView2.Core;
 using Serilog;
-using System.Text.Json;
 using Windows.Data.Pdf;
 using Windows.Foundation;
 using Windows.Storage;
@@ -22,14 +19,13 @@ namespace AI_Tool_Box.Views;
 /// PDF 查看器（C# 原生实现）：
 ///   • 查看/翻页/缩放：Windows.Data.Pdf（系统内置渲染，无 JS）
 ///   • 批注（文字/画笔）：AnnotCanvas 叠加（TextBlock / Polyline），坐标记录为 PDF 坐标
-///   • 裁剪：拖拽矩形选区 → 应用后经 pdf-lib 写入 CropBox
-///   • 合并 / 导出：隐藏 PdfToolWeb 承载 Assets/Web/pdf.html（pdf-lib）处理
+///   • 裁剪：拖拽矩形选区 → 应用后写入 CropBox
+///   • 合并 / 导出：纯 C#（PDFsharp，<see cref="AI_Tool_Box.Services.IPdfToolService"/>）本地处理
 /// </summary>
 public sealed partial class PdfViewerPage : Page
 {
-    private static readonly Uri PdfToolHtmlUri = new(AppContext.BaseDirectory + "Assets/Web/pdf.html");
-
     private readonly ILogger _logger;
+    private readonly AI_Tool_Box.Services.IPdfToolService _pdfTool;
 
     private enum Tool { Pan, Text, Pen, Crop }
     private Tool _tool = Tool.Pan;
@@ -40,6 +36,15 @@ public sealed partial class PdfViewerPage : Page
     private double _scale = 1.2;
     private StorageFile? _pdfFile;
     private double _renderW = 1, _renderH = 1;
+
+    // 查看模式：单页（默认，可批注/裁剪）/ 滑动查看（连续滚动浏览全部页，按需渲染）
+    private bool _continuous;
+    private readonly List<Image> _contImages = new();
+    private readonly List<double> _contHeights = new();
+    private readonly HashSet<int> _contRendered = new();
+    private double _contPageWidth = 1;
+    private bool _contBusy;
+    private CancellationTokenSource? _contResizeCts;
 
     // 批注：PDF 坐标（左下原点）
     private sealed class PdfPoint { public double X; public double Y; }
@@ -65,25 +70,13 @@ public sealed partial class PdfViewerPage : Page
         InitializeComponent();
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger
                   ?? Serilog.Log.Logger;
-
-        // 隐藏 PDF 工具页（pdf-lib 合并/导出）
-        PdfToolWeb.Source = PdfToolHtmlUri;
-        PdfToolWeb.Loaded += async (_, _) =>
-        {
-            try
-            {
-                await PdfToolWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
-                PdfToolWeb.CoreWebView2.WebMessageReceived += OnToolWebMessageReceived;
-                _logger.Information("PDF 工具页 WebView2 初始化完成");
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "PDF 工具页 WebView2 初始化失败");
-            }
-        };
+        _pdfTool = App.Services.GetService(typeof(AI_Tool_Box.Services.IPdfToolService)) as AI_Tool_Box.Services.IPdfToolService
+                   ?? new AI_Tool_Box.Services.PdfToolService(_logger);
 
         // Ctrl + 鼠标滚轮缩放
         ViewScroller.PointerWheelChanged += OnViewPointerWheelChanged;
+        // 滑动查看模式：滚动时按需渲染可见页并同步页码
+        ViewScroller.ViewChanged += OnViewScrollerViewChanged;
     }
 
     /// <summary>Ctrl + 滚轮缩放页面（普通滚轮仍为滚动）。</summary>
@@ -93,52 +86,16 @@ public sealed partial class PdfViewerPage : Page
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         if (!ctrl) return;
+        if (_continuous)
+        {
+            StatusText.Text = "滑动查看模式按窗口宽度自动适配；如需缩放请切回「单页」。";
+            return;
+        }
         var delta = e.GetCurrentPoint(ViewScroller).Properties.MouseWheelDelta;
         _scale = Math.Clamp(_scale * (delta > 0 ? 1.15 : 0.87), 0.3, 8);
         e.Handled = true;
         StatusText.Text = $"缩放：{_scale:P0}";
         _ = RenderPageAsync();
-    }
-
-    // ==================== 工具页消息（done → 保存） ====================
-
-    private void OnToolWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(args.WebMessageAsJson);
-            var root = doc.RootElement;
-            var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
-            if (type == "done")
-            {
-                var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "export.pdf" : "export.pdf";
-                var b64 = root.TryGetProperty("dataBase64", out var b) ? b.GetString() ?? string.Empty : string.Empty;
-                _ = SaveExportAsync(name, b64);
-            }
-            else if (type == "error")
-            {
-                var message = root.TryGetProperty("message", out var m) ? m.GetString() : null;
-                StatusText.Text = $"错误：{message}";
-                _logger.Warning("PDF 工具页错误：{Message}", message);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "处理 PDF 工具页消息失败");
-        }
-    }
-
-    private void PostToTool(object payload)
-    {
-        if (PdfToolWeb.CoreWebView2 is null) return;
-        try
-        {
-            PdfToolWeb.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
-        }
-        catch (Exception ex)
-        {
-            _logger.Warning(ex, "发送 PDF 工具指令失败");
-        }
     }
 
     // ==================== 打开 / 渲染 ====================
@@ -173,9 +130,10 @@ public sealed partial class PdfViewerPage : Page
             _pageCount = (int)doc.PageCount;
             _pageIndex = 1;
             _annots.Clear();
-            _scale = 1.2;
+            // 首次打开即按视口宽度适配，保证页面横向完整可见（之前固定 1.2 倍，窄窗口下右侧被裁）
+            _scale = FitWidthScale();
             EmptyHint.Visibility = Visibility.Collapsed;
-            await RenderPageAsync();
+            await RenderCurrentViewAsync();
             StatusText.Text = $"已打开：{file.Name}（{_pageCount} 页）";
             _logger.Information("PDF 已打开：{Path}（{Pages} 页）", file.Path, _pageCount);
         }
@@ -308,6 +266,12 @@ public sealed partial class PdfViewerPage : Page
     {
         if (_doc is null || _pageIndex <= 1) return;
         _pageIndex--;
+        if (_continuous)
+        {
+            ScrollToContinuousPage(_pageIndex);
+            PageIndicator.Text = $"{_pageIndex} / {_pageCount}";
+            return;
+        }
         _ = RenderPageAsync();
     }
 
@@ -315,17 +279,33 @@ public sealed partial class PdfViewerPage : Page
     {
         if (_doc is null || _pageIndex >= _pageCount) return;
         _pageIndex++;
+        if (_continuous)
+        {
+            ScrollToContinuousPage(_pageIndex);
+            PageIndicator.Text = $"{_pageIndex} / {_pageCount}";
+            return;
+        }
         _ = RenderPageAsync();
     }
 
     private void OnZoomInClick(object sender, RoutedEventArgs e)
     {
+        if (_continuous)
+        {
+            StatusText.Text = "滑动查看模式按窗口宽度自动适配；如需缩放请切回「单页」。";
+            return;
+        }
         _scale = Math.Min(5, _scale * 1.2);
         if (_doc is not null) _ = RenderPageAsync();
     }
 
     private void OnZoomOutClick(object sender, RoutedEventArgs e)
     {
+        if (_continuous)
+        {
+            StatusText.Text = "滑动查看模式按窗口宽度自动适配；如需缩放请切回「单页」。";
+            return;
+        }
         _scale = Math.Max(0.3, _scale / 1.2);
         if (_doc is not null) _ = RenderPageAsync();
     }
@@ -333,18 +313,233 @@ public sealed partial class PdfViewerPage : Page
     private async void OnFitWidthClick(object sender, RoutedEventArgs e)
     {
         if (_doc is null) return;
+        if (_continuous)
+        {
+            await ApplyViewModeAsync();   // 重新按当前视口宽度排布全部页
+            return;
+        }
         try
         {
-            var page = _doc.GetPage((uint)(_pageIndex - 1));
-            var w = page.Size.Width;
-            var avail = Math.Max(200, ViewScroller.ViewportWidth - 24);
-            _scale = Math.Max(0.3, avail / w);
+            _scale = FitWidthScale();
             await RenderPageAsync();
         }
         catch (Exception ex)
         {
             _logger.Warning(ex, "适应宽度失败");
         }
+    }
+
+    /// <summary>按查看区可视宽度计算「适应宽度」比例（窗口很窄时也能看到整页横向）。</summary>
+    private double FitWidthScale()
+    {
+        if (_doc is null) return 1.2;
+        var avail = ViewScroller.ViewportWidth;
+        if (avail <= 2) return 1.2;
+        using var page = _doc.GetPage((uint)Math.Max(0, _pageIndex - 1));
+        return Math.Clamp((avail - 24) / Math.Max(1.0, page.Size.Width), 0.3, 5.0);
+    }
+
+    // ==================== 查看模式（单页 / 滑动查看） ====================
+
+    /// <summary>切换「单页」与「滑动查看」；再次点击当前模式时保持选中（ToggleButton 默认会取消勾选）。</summary>
+    private async void OnViewModeClick(object sender, RoutedEventArgs e)
+    {
+        var want = ReferenceEquals(sender, ContinuousModeBtn);
+        SingleModeBtn.IsChecked = !want;
+        ContinuousModeBtn.IsChecked = want;
+        if (_continuous == want) return;
+        _continuous = want;
+        await ApplyViewModeAsync();
+    }
+
+    /// <summary>按当前模式刷新视图。</summary>
+    private Task RenderCurrentViewAsync()
+        => _continuous ? ApplyViewModeAsync() : RenderPageAsync();
+
+    /// <summary>应用当前查看模式：单页显示（可批注/裁剪）或连续滚动（只读浏览全部页）。</summary>
+    private async Task ApplyViewModeAsync()
+    {
+        if (!_continuous)
+        {
+            ContinuousPanel.Visibility = Visibility.Collapsed;
+            ViewHost.Visibility = Visibility.Visible;
+            if (_doc is null) return;
+            await RenderPageAsync();
+            StatusText.Text = $"单页模式：第 {_pageIndex} / {_pageCount} 页。";
+            return;
+        }
+
+        CropRect.Visibility = Visibility.Collapsed;
+        CropHint.Visibility = Visibility.Collapsed;
+        _cropping = false;
+        if (_doc is null) return;
+
+        ViewHost.Visibility = Visibility.Collapsed;
+        ContinuousPanel.Visibility = Visibility.Visible;
+        BuildContinuousLayout();
+        ScrollToContinuousPage(_pageIndex);
+        await Task.Yield();
+        await RenderVisibleContinuousPagesAsync();
+        StatusText.Text = $"滑动查看：共 {_pageCount} 页，上下滚动逐页浏览（批注/裁剪请切回「单页」）。";
+    }
+
+    /// <summary>按当前视口宽度为每一页建立占位（图片按滚动按需渲染，避免大文档一次性渲染卡死）。</summary>
+    private void BuildContinuousLayout()
+    {
+        ContinuousPanel.Children.Clear();
+        _contImages.Clear();
+        _contHeights.Clear();
+        _contRendered.Clear();
+        if (_doc is null) return;
+
+        _contPageWidth = Math.Max(160, ViewScroller.ViewportWidth - 48);
+        var stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(60, 120, 140, 160));
+        var paper = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+
+        for (var i = 0; i < _pageCount; i++)
+        {
+            using var page = _doc.GetPage((uint)i);
+            var size = page.Size;
+            var h = Math.Max(1.0, _contPageWidth * size.Height / Math.Max(1.0, size.Width));
+            _contHeights.Add(h);
+
+            var img = new Image { Stretch = Stretch.Fill, Width = _contPageWidth, Height = h };
+            var holder = new Border
+            {
+                Child = img,
+                Width = _contPageWidth,
+                Height = h,
+                BorderThickness = new Thickness(1),
+                BorderBrush = stroke,
+                CornerRadius = new CornerRadius(4),
+                Background = paper
+            };
+            ContinuousPanel.Children.Add(holder);
+            _contImages.Add(img);
+        }
+
+        // 立即完成测量，保证随后 ChangeView 的滚动目标有效（否则会被当成 0 而停在首页）
+        ContinuousPanel.UpdateLayout();
+    }
+
+    /// <summary>在连续模式下渲染当前滚动可见（含上下各一屏缓冲）的页面。</summary>
+    private async Task RenderVisibleContinuousPagesAsync()
+    {
+        if (_doc is null || !_continuous || _contBusy || _contImages.Count == 0) return;
+        _contBusy = true;
+        try
+        {
+            var top = ViewScroller.VerticalOffset;
+            var bottom = top + Math.Max(1.0, ViewScroller.ViewportHeight);
+            double y = 0;
+            for (var i = 0; i < _contHeights.Count; i++)
+            {
+                var h = _contHeights[i];
+                if (y + h >= top - 300 && y <= bottom + 300 && !_contRendered.Contains(i))
+                {
+                    await RenderContinuousPageAsync(i);
+                }
+                y += h + 12;
+                if (y > bottom + 300) break;
+            }
+        }
+        finally
+        {
+            _contBusy = false;
+        }
+    }
+
+    /// <summary>渲染连续模式下的单页（超采样 2x，上限 1600px 宽）。</summary>
+    private async Task RenderContinuousPageAsync(int index)
+    {
+        if (_doc is null || index < 0 || index >= _contImages.Count) return;
+        _contRendered.Add(index);
+        try
+        {
+            using var page = _doc.GetPage((uint)index);
+            var size = page.Size;
+            var renderW = Math.Min(1600, Math.Max(320, _contPageWidth * 2));
+            var options = new PdfPageRenderOptions
+            {
+                DestinationWidth = (uint)Math.Max(1, Math.Round(renderW)),
+                DestinationHeight = (uint)Math.Max(1, Math.Round(renderW * size.Height / Math.Max(1.0, size.Width)))
+            };
+            using var stream = new InMemoryRandomAccessStream();
+            await page.RenderToStreamAsync(stream, options);
+            stream.Seek(0);
+
+            var bmp = new BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            var img = _contImages[index];
+            img.Source = bmp;
+            img.Width = _contPageWidth;
+            img.Height = _contHeights[index];
+        }
+        catch (Exception ex)
+        {
+            _contRendered.Remove(index);
+            _logger.Warning(ex, "连续模式渲染 PDF 页失败：Page={Page}", index + 1);
+        }
+    }
+
+    /// <summary>把连续视图滚动到指定页（从 1 开始）。</summary>
+    private void ScrollToContinuousPage(int page)
+    {
+        if (page < 1 || page > _contHeights.Count) return;
+        double y = 0;
+        for (var i = 0; i < page - 1; i++) y += _contHeights[i] + 12;
+        ViewScroller.ChangeView(null, y, null, disableAnimation: true);
+    }
+
+    /// <summary>连续模式下按滚动居中位置回写当前页码。</summary>
+    private void UpdatePageIndexFromScroll()
+    {
+        if (_contHeights.Count == 0) return;
+        var center = ViewScroller.VerticalOffset + ViewScroller.ViewportHeight / 2;
+        double y = 0;
+        for (var i = 0; i < _contHeights.Count; i++)
+        {
+            if (center <= y + _contHeights[i] + 12)
+            {
+                var idx = i + 1;
+                if (idx != _pageIndex)
+                {
+                    _pageIndex = idx;
+                    PageIndicator.Text = $"{_pageIndex} / {_pageCount}";
+                }
+                return;
+            }
+            y += _contHeights[i] + 12;
+        }
+    }
+
+    private async void OnViewScrollerViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (!_continuous) return;
+        UpdatePageIndexFromScroll();
+        await RenderVisibleContinuousPagesAsync();
+    }
+
+    /// <summary>窗口尺寸变化：连续模式重新按新宽度排布（180ms 防抖，避免拖拽窗口时反复重建）。</summary>
+    private async void OnViewScrollerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_continuous || _doc is null) return;
+        var cts = new CancellationTokenSource();
+        _contResizeCts?.Cancel();
+        _contResizeCts = cts;
+        try
+        {
+            await Task.Delay(180, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (!_continuous || _doc is null) return;
+        BuildContinuousLayout();
+        ScrollToContinuousPage(_pageIndex);
+        await Task.Yield();
+        await RenderVisibleContinuousPagesAsync();
     }
 
     // ==================== 工具切换 ====================
@@ -498,7 +693,7 @@ public sealed partial class PdfViewerPage : Page
 
     private async void OnApplyCropClick(object sender, RoutedEventArgs e) => await ExportAnnotatedAsync(applyCrop: true);
 
-    /// <summary>收集批注（+可选裁剪）→ pdf.html exportAnnotated → 保存。</summary>
+    /// <summary>收集批注（+可选裁剪）→ 纯 C#（PDFsharp）烘焙导出 → 保存。</summary>
     private async Task ExportAnnotatedAsync(bool applyCrop = false)
     {
         if (_doc is null || _pdfFile is null)
@@ -508,37 +703,50 @@ public sealed partial class PdfViewerPage : Page
         }
         try
         {
-            var bytes = await File.ReadAllBytesAsync(_pdfFile.Path);
-            var annots = new List<object>();
+            var annots = new List<AI_Tool_Box.Services.PdfAnnotation>();
             foreach (var a in _annots)
             {
                 if (a.Kind == "text")
                 {
-                    annots.Add(new { page = a.Page, kind = "text", x = a.X, y = a.Y, text = a.Text });
+                    annots.Add(new AI_Tool_Box.Services.PdfAnnotation(a.Page, "text", a.X, a.Y, a.Text, null));
                 }
                 else if (a.Kind == "pen" && a.Points is { Count: > 1 })
                 {
-                    annots.Add(new
-                    {
-                        page = a.Page,
-                        kind = "pen",
-                        points = a.Points.Select(p => new { x = p.X, y = p.Y }).ToArray()
-                    });
+                    annots.Add(new AI_Tool_Box.Services.PdfAnnotation(a.Page, "pen", a.X, a.Y, null,
+                        a.Points.Select(p => new AI_Tool_Box.Services.PdfPoint(p.X, p.Y)).ToList()));
                 }
             }
 
-            object? crop = null;
+            AI_Tool_Box.Services.PdfCropRect? crop = null;
             if (applyCrop && CropRect.Visibility == Visibility.Visible)
             {
                 var x1 = Canvas.GetLeft(CropRect) / _scale;
                 var y1 = (_renderH - (Canvas.GetTop(CropRect) + CropRect.Height)) / _scale;
                 var x2 = (Canvas.GetLeft(CropRect) + CropRect.Width) / _scale;
                 var y2 = (_renderH - Canvas.GetTop(CropRect)) / _scale;
-                crop = new { page = _pageIndex, box = new[] { x1, y1, x2, y2 } };
+                crop = new AI_Tool_Box.Services.PdfCropRect(_pageIndex, x1, y1, x2, y2);
+            }
+
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = _pdfFile.Name
+            };
+            picker.FileTypeChoices.Add("PDF 文档", new List<string> { ".pdf" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+            var file = await picker.PickSaveFileAsync();
+            if (file is null)
+            {
+                StatusText.Text = "已取消保存。";
+                return;
             }
 
             StatusText.Text = "正在导出…";
-            PostToTool(new { cmd = "exportAnnotated", file = new { name = _pdfFile.Name, dataBase64 = Convert.ToBase64String(bytes) }, annots, crop });
+            var srcPath = _pdfFile.Path;
+            var outPath = file.Path;
+            await Task.Run(() => _pdfTool.ExportAnnotated(srcPath, annots, crop, outPath));
+            StatusText.Text = $"已保存：{outPath}";
+            _logger.Information("PDF 已保存：{Path}", outPath);
         }
         catch (Exception ex)
         {
@@ -561,48 +769,31 @@ public sealed partial class PdfViewerPage : Page
                 return;
             }
 
-            var payloads = new List<object>();
-            foreach (var f in files)
+            var save = new FileSavePicker
             {
-                var bytes = await File.ReadAllBytesAsync(f.Path);
-                payloads.Add(new { name = f.Name, dataBase64 = Convert.ToBase64String(bytes) });
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = "merged.pdf"
+            };
+            save.FileTypeChoices.Add("PDF 文档", new List<string> { ".pdf" });
+            WinRT.Interop.InitializeWithWindow.Initialize(save, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+            var outFile = await save.PickSaveFileAsync();
+            if (outFile is null)
+            {
+                StatusText.Text = "已取消保存。";
+                return;
             }
-            PostToTool(new { cmd = "merge", files = payloads });
+
+            var paths = files.Select(f => f.Path).ToList();
+            var outPath = outFile.Path;
             StatusText.Text = $"正在合并 {files.Count} 个 PDF…";
+            await Task.Run(() => _pdfTool.Merge(paths, outPath));
+            StatusText.Text = $"已保存：{outPath}";
+            _logger.Information("PDF 已合并：{Path}", outPath);
         }
         catch (Exception ex)
         {
             _logger.Error(ex, "合并 PDF 失败");
             StatusText.Text = $"合并失败：{ex.Message}";
-        }
-    }
-
-    private async Task SaveExportAsync(string name, string dataBase64)
-    {
-        try
-        {
-            var picker = new FileSavePicker
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                SuggestedFileName = name
-            };
-            picker.FileTypeChoices.Add("PDF 文档", new List<string> { ".pdf" });
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
-            var file = await picker.PickSaveFileAsync();
-            if (file is null)
-            {
-                StatusText.Text = "已取消保存。";
-                return;
-            }
-            var bytes = Convert.FromBase64String(dataBase64);
-            await File.WriteAllBytesAsync(file.Path, bytes);
-            StatusText.Text = $"已保存：{file.Path}";
-            _logger.Information("PDF 已保存：{Path}（{KB} KB）", file.Path, bytes.Length / 1024);
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "保存导出结果失败");
-            StatusText.Text = $"保存失败：{ex.Message}";
         }
     }
 

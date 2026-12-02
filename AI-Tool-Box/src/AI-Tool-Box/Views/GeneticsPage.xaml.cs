@@ -1,4 +1,5 @@
 using AI_Tool_Box.Services;
+using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -21,12 +22,17 @@ public sealed partial class GeneticsPage : Page
     private readonly System.Collections.ObjectModel.ObservableCollection<string> _genotypes = new();
     private readonly System.Collections.ObjectModel.ObservableCollection<string> _phenotypes = new();
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     /// <summary>初始化页面。</summary>
     public GeneticsPage()
     {
         InitializeComponent();
         _logger = App.Services.GetService(typeof(ILogger)) as ILogger ?? Serilog.Log.Logger;
         _ai = App.Services.GetRequiredService<IAiQuickService>();
+        AiPicker = App.Services.GetRequiredService<AiModelPickerViewModel>();
+        AiPicker.RefreshProfiles();
         GenotypeList.ItemsSource = _genotypes;
         PhenotypeList.ItemsSource = _phenotypes;
         Loaded += (_, _) => _logger.Information("GeneticsPage 已加载");
@@ -203,8 +209,11 @@ public sealed partial class GeneticsPage : Page
         BusyRing.IsActive = true;
         try
         {
-            AiOutput.Text = $"AI（{_ai.Describe()}）处理中…";
-            AiOutput.Text = await _ai.AskAsync(instruction, content);
+            AiOutput.Text = $"AI（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）处理中…";
+            AiOutput.Text = await _ai.AskAsync(
+                AiPicker.EffectiveProfile ?? throw new InvalidOperationException("未选择 AI 提供商，请先选择厂商。"),
+                AiPicker.EffectiveModel,
+                instruction, content);
             StatusText.Text = "AI 输出完成。";
         }
         catch (Exception ex)

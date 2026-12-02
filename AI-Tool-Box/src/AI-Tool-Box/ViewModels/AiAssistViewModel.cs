@@ -44,6 +44,7 @@ public sealed partial class AiAssistViewModel : ObservableObject
     private readonly ILogger _logger;
     private readonly IAiAssistSettingsService _settingsService;
     private readonly IAiAssistChatService _chat;
+    private readonly IOllamaService _local;
     private readonly IApiKeyService _keyStore;
     private readonly IUsageTracker _usage;
     private readonly DispatcherQueue _dispatcher;
@@ -110,12 +111,14 @@ public sealed partial class AiAssistViewModel : ObservableObject
         ILogger logger,
         IAiAssistSettingsService settingsService,
         IAiAssistChatService chat,
+        IOllamaService local,
         IApiKeyService keyStore,
         IUsageTracker usage)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _chat = chat ?? throw new ArgumentNullException(nameof(chat));
+        _local = local ?? throw new ArgumentNullException(nameof(local));
         _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _dispatcher = DispatcherQueue.GetForCurrentThread();
@@ -163,13 +166,16 @@ public sealed partial class AiAssistViewModel : ObservableObject
         _ = RefreshModelsAsync(value);
     }
 
-    /// <summary>读取当前提供商的实际模型列表（仅本地免鉴权服务有效；失败时静默保留手填值）。</summary>
+    /// <summary>读取当前提供商的实际模型列表（本地档案读本机模型；失败时静默保留手填值）。</summary>
     private async Task RefreshModelsAsync(AiAssistProfile profile)
     {
         IReadOnlyList<string> models = Array.Empty<string>();
         if (profile.NoKeyRequired)
         {
-            models = await OllamaService.ListModelsAtAsync(profile.BaseUrl);
+            // 回环地址：直接枚举本机 GGUF（进程内推理，不需要 ollama serve）；远端免鉴权服务才走 HTTP
+            models = OllamaService.IsLoopbackEndpoint(profile.BaseUrl)
+                ? await _local.ListModelsAsync()
+                : await OllamaService.ListModelsAtAsync(profile.BaseUrl);
         }
         if (!_dispatcher.HasThreadAccess)
         {

@@ -47,10 +47,9 @@ public sealed class OfficeExportService : IOfficeExportService
     /// <inheritdoc/>
     public async Task<string> ExportDocxFromHtmlAsync(string html, string outPath, CancellationToken ct = default)
     {
-        var lines = HtmlToLines(html);
-        await _transform.WriteDocxFromLinesAsync(outPath, lines, title: Path.GetFileNameWithoutExtension(outPath));
-        _logger.Information("HTML → DOCX：{Path}（{Lines} 行）", outPath, lines.Count);
-        return outPath;
+        var result = await new DocxExportService(_logger).ExportAsync(html, Path.GetDirectoryName(outPath) ?? "", outPath, ct);
+        foreach (var warning in result.Warnings) _logger.Warning("DOCX：{Warning}", warning);
+        return result.Path;
     }
 
     /// <inheritdoc/>

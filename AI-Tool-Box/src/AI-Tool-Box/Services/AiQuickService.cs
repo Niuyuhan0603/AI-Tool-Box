@@ -19,8 +19,15 @@ public interface IAiQuickService
     /// <summary>当前档案描述，如 "OpenAI / gpt-4o-mini"；不可用时为提示文本。</summary>
     string Describe();
 
+    /// <summary>指定档案/模型的描述（页面内选择器使用）。</summary>
+    string Describe(AiAssistProfile? profile, string? model);
+
     /// <summary>一次性问答：返回完整回答文本（流式回调可选）。</summary>
     Task<string> AskAsync(string instruction, string content, IProgress<string>? stream = null, CancellationToken ct = default);
+
+    /// <summary>使用指定档案与模型的一次性问答（不回退全局选中档案）。</summary>
+    Task<string> AskAsync(AiAssistProfile profile, string? model, string instruction, string content,
+        IProgress<string>? stream = null, CancellationToken ct = default);
 
     /// <summary>语音转写（POST {base}/audio/transcriptions，model=whisper-1）。</summary>
     Task<string> TranscribeAudioAsync(string audioPath, string? language = null, CancellationToken ct = default);
@@ -71,9 +78,27 @@ public sealed class AiQuickService : IAiQuickService
     }
 
     /// <inheritdoc/>
-    public async Task<string> AskAsync(string instruction, string content, IProgress<string>? stream = null, CancellationToken ct = default)
+    public string Describe(AiAssistProfile? profile, string? model)
+    {
+        if (profile is null) return "未选择 AI 提供商";
+        var useModel = string.IsNullOrWhiteSpace(model) ? profile.DefaultModel : model.Trim();
+        return string.IsNullOrWhiteSpace(useModel)
+            ? profile.DisplayName
+            : $"{profile.DisplayName} / {useModel}";
+    }
+
+    /// <inheritdoc/>
+    public Task<string> AskAsync(string instruction, string content, IProgress<string>? stream = null, CancellationToken ct = default)
     {
         var profile = ResolveProfile() ?? throw new InvalidOperationException("未配置 AI 提供商，请到「设置 → 右侧栏AI辅助」添加档案并填写 API-Key。");
+        return AskAsync(profile, profile.DefaultModel, instruction, content, stream, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> AskAsync(AiAssistProfile profile, string? model, string instruction, string content,
+        IProgress<string>? stream = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
         var key = profile.NoKeyRequired ? null : ResolveApiKey(profile);
         if (!profile.NoKeyRequired && string.IsNullOrWhiteSpace(key))
             throw new InvalidOperationException($"提供商「{profile.DisplayName}」未填写 API-Key，请到「设置 → 右侧栏AI辅助」填写。");
@@ -86,14 +111,15 @@ public sealed class AiQuickService : IAiQuickService
                 new() { Role = "user", Content = content },
             };
 
+        var useModel = string.IsNullOrWhiteSpace(model) ? profile.DefaultModel : model.Trim();
         var sb = new StringBuilder();
-        await _chat.StreamAsync(profile, key, profile.DefaultModel, turns, delta =>
+        await _chat.StreamAsync(profile, key, useModel, turns, delta =>
         {
             sb.Append(delta);
             stream?.Report(delta);
         }, ct);
 
-        _logger.Information("AI 一次性调用完成：{Provider}，输出 {Chars} 字", profile.DisplayName, sb.Length);
+        _logger.Information("AI 一次性调用完成：{Provider} / {Model}，输出 {Chars} 字", profile.DisplayName, useModel, sb.Length);
         return sb.ToString();
     }
 

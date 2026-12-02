@@ -11,6 +11,9 @@ public partial class MindMapViewModel : ObservableObject
     private readonly ILogger _logger;
     private readonly IAiQuickService _ai;
 
+    /// <summary>页面内 AI 厂商/模型选择器（全局单例）。</summary>
+    public AiModelPickerViewModel AiPicker { get; }
+
     [ObservableProperty] private string _markdown = DefaultMarkdown;
     [ObservableProperty] private string _topic = string.Empty;
     [ObservableProperty] private string _status = "左侧编辑 Markdown 后点「Markdown 转思维导图」渲染；右侧图上可直接增删改节点、拖拽改父级、设置节点/连线样式，改动会同步回 Markdown，可导出 SVG/PNG/HTML/MD。";
@@ -31,11 +34,13 @@ public partial class MindMapViewModel : ObservableObject
         - SVG / PNG / HTML / MD
         """;
 
-    /// <summary>构造：注入 AI 快捷服务与日志。</summary>
-    public MindMapViewModel(ILogger logger, IAiQuickService ai)
+    /// <summary>构造：注入 AI 快捷服务、全局选择器与日志。</summary>
+    public MindMapViewModel(ILogger logger, IAiQuickService ai, AiModelPickerViewModel aiPicker)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+        AiPicker = aiPicker ?? throw new ArgumentNullException(nameof(aiPicker));
+        AiPicker.RefreshProfiles();
     }
 
     private bool CanRun => !IsBusy;
@@ -55,14 +60,17 @@ public partial class MindMapViewModel : ObservableObject
             return;
         }
         IsBusy = true;
-        Status = "AI 生成中…";
+        Status = $"AI（{_ai.Describe(AiPicker.EffectiveProfile, AiPicker.EffectiveModel)}）生成中…";
         try
         {
             var input = string.IsNullOrWhiteSpace(Topic) ? Markdown : Topic;
             var instruction = "你是知识结构专家。请把输入内容整理成 Markdown 层级大纲，用于绘制思维导图："
                 + "以 1 个 # 一级标题作为中心主题，## 为一级分支，### 为二级分支，条目用 - 列表；"
                 + "层级不超过 4 层，每个节点不超过 20 字，只输出 Markdown，不要解释。";
-            Markdown = await _ai.AskAsync(instruction, input);
+            Markdown = await _ai.AskAsync(
+                AiPicker.EffectiveProfile ?? throw new InvalidOperationException("未选择 AI 提供商，请先选择厂商。"),
+                AiPicker.EffectiveModel,
+                instruction, input);
             Status = "已生成 Markdown 大纲。";
         }
         catch (Exception ex)

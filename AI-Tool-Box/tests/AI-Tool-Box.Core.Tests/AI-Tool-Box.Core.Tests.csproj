@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable><IsTestProject>true</IsTestProject>
+    <UseSystemDrawing>true</UseSystemDrawing>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.1.0" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.11.71" />
+    <PackageReference Include="Serilog" Version="4.0.2" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/AI-Tool-Box/Services/HlsPlaylist.cs" Link="Source/HlsPlaylist.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/HlsDownloadService.cs" Link="Source/HlsDownloadService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/FfmpegLocator.cs" Link="Source/FfmpegLocator.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/DocxExportService.cs" Link="Source/DocxExportService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/PptxExportService.cs" Link="Source/PptxExportService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/OfficeImportService.cs" Link="Source/OfficeImportService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/OfficePageSettings.cs" Link="Source/OfficePageSettings.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/GgufInspector.cs" Link="Source/GgufInspector.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/LocalModelCatalog.cs" Link="Source/LocalModelCatalog.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/LlamaCppService.cs" Link="Source/LlamaCppService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/IOllamaService.cs" Link="Source/IOllamaService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/IOllamaRuntimeService.cs" Link="Source/IOllamaRuntimeService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/MtmdOcrService.cs" Link="Source/MtmdOcrService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/AppSettingsService.cs" Link="Source/AppSettingsService.cs" />
+    <Compile Include="../../src/AI-Tool-Box/Services/InferenceDevices.cs" Link="Source/InferenceDevices.cs" />
+  </ItemGroup>
+</Project>

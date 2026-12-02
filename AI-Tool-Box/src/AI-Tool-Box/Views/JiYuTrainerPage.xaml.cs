@@ -38,7 +38,10 @@ public sealed partial class JiYuTrainerPage : Page
             // 代码雨（页面背景）先行挂载；失败不阻塞功能面板
             try
             {
-                EnsureRainHosted();
+                if (!WebView2Lifecycle.IsShuttingDown)
+                {
+                    EnsureRainHosted();
+                }
             }
             catch (Exception rainEx)
             {
@@ -76,6 +79,8 @@ public sealed partial class JiYuTrainerPage : Page
         if (_rainWeb is null)
         {
             _rainWeb = new WebView2 { DefaultBackgroundColor = Microsoft.UI.Colors.Transparent };
+            // 静态控件跨页面存活，退出时需由统一清理关闭
+            WebView2Lifecycle.Register(_rainWeb);
         }
 
         // 先从旧宿主 Grid（可能已销毁的上一页实例）断开再加入新 RainHost，防 COMException 0x800F1000

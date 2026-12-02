@@ -23,21 +23,15 @@ namespace AI_Tool_Box.Views;
 /// <summary>错题本页：本地 JSON 存储 + 检索/标签/掌握标记 + 图片 OCR 录入 + AI 出题与讲解。</summary>
 public sealed partial class WrongBookPage : Page
 {
-    private static readonly Uri PdfToolHtmlUri = new(AppContext.BaseDirectory + "Assets/Web/pdf.html");
-
     private readonly ILogger _logger;
     private readonly IWrongBookService _store;
     private readonly IAiQuickService _ai;
     private readonly ILiteParseOcrService _ocr;
     private readonly ITransformService _transform;
+    private readonly IPdfToolService _pdfTool;
     private readonly ObservableCollection<WrongQuestion> _view = new();
     private WrongQuestion? _current;
     private bool _ready;
-
-    // PDF 工具页（pdf-lib）请求/响应配对
-    private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pendingPdf = new();
-    private int _reqSeq;
-    private bool _pdfToolReady;
 
     // HTML 打印 WebView2 导航同步
     private TaskCompletionSource<bool>? _htmlNavTcs;
@@ -55,24 +49,23 @@ public sealed partial class WrongBookPage : Page
         _ai = App.Services.GetRequiredService<IAiQuickService>();
         _ocr = App.Services.GetRequiredService<ILiteParseOcrService>();
         _transform = App.Services.GetRequiredService<ITransformService>();
+        _pdfTool = App.Services.GetRequiredService<IPdfToolService>();
         QuestionList.ItemsSource = _view;
 
-        // 隐藏 PDF 工具页（pdf-lib：单页裁剪 / 图片转 PDF / 合并）
-        PdfToolWeb.Source = PdfToolHtmlUri;
+        // 隐藏 HTML 打印 WebView2（pdf 裁剪/图片转 PDF/合并 已迁移到纯 C# PDFsharp）
         Loaded += async (_, _) =>
         {
+            if (WebView2Lifecycle.IsShuttingDown)
+            {
+                return;
+            }
+
             // 注意：XAML 里 ComboBox 的 SelectedIndex="0" 会在 InitializeComponent 期间触发
             // SelectionChanged，此时字段（_store 等）尚未赋值，必须等待 Loaded 后再刷新列表。
             _ready = true;
             RefreshList();
             try
             {
-                await PdfToolWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
-                if (!_pdfToolReady)
-                {
-                    PdfToolWeb.CoreWebView2.WebMessageReceived += OnPdfToolMessageReceived;
-                    _pdfToolReady = true;
-                }
                 await EnsureHtmlWebAsync();
             }
             catch (Exception ex)
@@ -178,6 +171,7 @@ public sealed partial class WrongBookPage : Page
     private async Task EnsureHtmlPreviewAsync()
     {
         if (_htmlPreviewReady && HtmlPreview.CoreWebView2 is not null) return;
+        WebView2Lifecycle.Register(HtmlPreview);
         await HtmlPreview.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
         _htmlPreviewReady = true;
     }
@@ -452,8 +446,9 @@ public sealed partial class WrongBookPage : Page
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
 
-            var dialog = new WrongBookImportDialog(_logger, _transform, file.Path) { XamlRoot = XamlRoot };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            // 预览窗口改为独立可缩放窗口（默认 1240×900），不再受 ContentDialog 尺寸限制
+            var dialog = new WrongBookImportDialog(_logger, _transform, file.Path);
+            if (await dialog.ShowDialogAsync() != ContentDialogResult.Primary) return;
 
             var added = dialog.Selected;
             if (added.Count == 0)
@@ -499,7 +494,7 @@ public sealed partial class WrongBookPage : Page
 
     // ==================== 统一导出为单个 PDF ====================
 
-    /// <summary>把列表当前（筛选后）的全部错题渲染为 PDF 字节，合并后另存为单个 PDF 文件。</summary>
+    /// <summary>把列表当前（筛选后）的全部错题渲染为 PDF 页（临时文件），合并后另存为单个 PDF 文件。</summary>
     private async void OnExportPdfClick(object sender, RoutedEventArgs e)
     {
         if (_view.Count == 0)
@@ -508,17 +503,19 @@ public sealed partial class WrongBookPage : Page
             return;
         }
         BusyRing.IsActive = true;
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"aibox-wb-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
         try
         {
-            var parts = new List<(string Name, byte[] Data)>();
+            var pagePaths = new List<string>();
             for (int i = 0; i < _view.Count; i++)
             {
                 var q = _view[i];
                 StatusText.Text = $"正在渲染 {i + 1}/{_view.Count}：{q.Display}";
                 try
                 {
-                    var part = await RenderItemToPdfAsync(q);
-                    if (part is not null) parts.Add(part.Value);
+                    var partPath = await RenderItemToPdfFileAsync(q, tmpDir, i + 1);
+                    if (partPath is not null) pagePaths.Add(partPath);
                 }
                 catch (Exception ex)
                 {
@@ -526,25 +523,10 @@ public sealed partial class WrongBookPage : Page
                     _logger.Warning(ex, "渲染错题项失败，已跳过：{Id}", q.Id);
                 }
             }
-            if (parts.Count == 0)
+            if (pagePaths.Count == 0)
             {
                 StatusText.Text = "未能生成任何 PDF 页。";
                 return;
-            }
-
-            (string Name, byte[] Data) final;
-            if (parts.Count == 1)
-            {
-                final = parts[0];
-            }
-            else
-            {
-                StatusText.Text = $"正在合并 {parts.Count} 页为单个 PDF…";
-                final = await CallPdfToolAsync(new Dictionary<string, object?>
-                {
-                    ["cmd"] = "merge",
-                    ["files"] = parts.Select(p => new { name = p.Name, dataBase64 = Convert.ToBase64String(p.Data) }).ToArray()
-                });
             }
 
             var picker = new FileSavePicker
@@ -560,9 +542,16 @@ public sealed partial class WrongBookPage : Page
                 StatusText.Text = "已取消保存。";
                 return;
             }
-            await File.WriteAllBytesAsync(file.Path, final.Data);
-            StatusText.Text = $"已导出 {parts.Count} 道错题为单个 PDF：{file.Path}";
-            _logger.Information("错题本导出 PDF：{File}（{Count} 页，{KB} KB）", file.Path, parts.Count, final.Data.Length / 1024);
+
+            if (pagePaths.Count > 1) StatusText.Text = $"正在合并 {pagePaths.Count} 页为单个 PDF…";
+            var outPath = file.Path;
+            await Task.Run(() =>
+            {
+                if (pagePaths.Count == 1) File.Copy(pagePaths[0], outPath, overwrite: true);
+                else _pdfTool.Merge(pagePaths, outPath);
+            });
+            StatusText.Text = $"已导出 {pagePaths.Count} 道错题为单个 PDF：{outPath}";
+            _logger.Information("错题本导出 PDF：{File}（{Count} 页）", outPath, pagePaths.Count);
         }
         catch (Exception ex)
         {
@@ -572,12 +561,13 @@ public sealed partial class WrongBookPage : Page
         finally
         {
             BusyRing.IsActive = false;
+            try { Directory.Delete(tmpDir, true); } catch { /* 临时目录清理失败不影响导出 */ }
         }
     }
 
-    /// <summary>按错题类型渲染为单个 PDF：
-    /// pdf→pdf-lib 抽取该页并裁剪 CropBox；image→pdf-lib 图片转 PDF；html/纯文本→WebView2 打印为 PDF。</summary>
-    private async Task<(string Name, byte[] Data)?> RenderItemToPdfAsync(WrongQuestion q)
+    /// <summary>按错题类型渲染为单个 PDF 文件（写入 <paramref name="tmpDir"/> 下的临时文件，返回其路径）：
+    /// pdf→抽取该页并裁剪 CropBox；image→图片转 PDF；html/纯文本→WebView2 打印为 PDF。</summary>
+    private async Task<string?> RenderItemToPdfFileAsync(WrongQuestion q, string tmpDir, int index)
     {
         var kind = string.IsNullOrEmpty(q.Kind) ? "none" : q.Kind.ToLowerInvariant();
         switch (kind)
@@ -585,30 +575,31 @@ public sealed partial class WrongBookPage : Page
             case "pdf":
             {
                 if (string.IsNullOrEmpty(q.SourcePath) || !File.Exists(q.SourcePath)) return null;
-                var bytes = await File.ReadAllBytesAsync(q.SourcePath);
-                var payload = new Dictionary<string, object?>
+                var outPath = Path.Combine(tmpDir, $"item-{index}.pdf");
+                var srcPath = q.SourcePath;
+                var page = q.SourcePage <= 0 ? 1 : q.SourcePage;
+                PdfCropRect? box = null;
+                if (q.CropBox is { Length: 4 })
                 {
-                    ["cmd"] = "cropPage",
-                    ["file"] = new { name = Path.GetFileName(q.SourcePath), dataBase64 = Convert.ToBase64String(bytes) },
-                    ["page"] = q.SourcePage <= 0 ? 1 : q.SourcePage
-                };
-                if (q.CropBox is { Length: 4 }) payload["box"] = q.CropBox;
-                return await CallPdfToolAsync(payload);
+                    box = new PdfCropRect(page, q.CropBox[0], q.CropBox[1], q.CropBox[2], q.CropBox[3]);
+                }
+                await Task.Run(() => _pdfTool.CropPage(srcPath, page, box, outPath));
+                return outPath;
             }
             case "image":
             {
                 if (string.IsNullOrEmpty(q.SourcePath) || !File.Exists(q.SourcePath)) return null;
-                var bytes = await File.ReadAllBytesAsync(q.SourcePath);
-                return await CallPdfToolAsync(new Dictionary<string, object?>
-                {
-                    ["cmd"] = "img2pdf",
-                    ["files"] = new[] { new { name = Path.GetFileName(q.SourcePath), dataBase64 = Convert.ToBase64String(bytes) } }
-                });
+                var outPath = Path.Combine(tmpDir, $"item-{index}.pdf");
+                var srcPath = q.SourcePath;
+                await Task.Run(() => _pdfTool.ImagesToPdf(new[] { srcPath }, outPath));
+                return outPath;
             }
             default:
             {
                 var data = await HtmlToPdfAsync(BuildItemHtml(q));
-                return ($"wb-{q.Id}.pdf", data);
+                var outPath = Path.Combine(tmpDir, $"item-{index}.pdf");
+                await File.WriteAllBytesAsync(outPath, data);
+                return outPath;
             }
         }
     }
@@ -645,6 +636,7 @@ public sealed partial class WrongBookPage : Page
     private async Task EnsureHtmlWebAsync()
     {
         if (_htmlWebReady && HtmlWeb.CoreWebView2 is not null) return;
+        WebView2Lifecycle.Register(HtmlWeb);
         await HtmlWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
         if (!_htmlWebReady)
         {
@@ -692,59 +684,7 @@ public sealed partial class WrongBookPage : Page
         + ".frag{border:1px solid #d9dee3;border-radius:6px;padding:8px 10px;margin:6px 0}"
         + ".tag{color:#5b6570;font-size:12px}</style></head><body>" + body + "</body></html>";
 
-    // ==================== PDF 工具页（pdf-lib）桥接 ====================
-
-    private void OnPdfToolMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(args.WebMessageAsJson);
-            var root = doc.RootElement;
-            var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
-            if (type != "done" && type != "error") return; // ready/progress 等忽略
-            if (!root.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.Number) return;
-            if (!_pendingPdf.TryGetValue(idEl.GetInt32(), out var tcs)) return;
-
-            if (type == "error")
-            {
-                var msg = root.TryGetProperty("message", out var m) ? m.GetString() : "未知错误";
-                tcs.TrySetException(new InvalidOperationException(msg));
-            }
-            else
-            {
-                tcs.TrySetResult(root.Clone());
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "处理 PDF 工具页消息失败");
-        }
-    }
-
-    /// <summary>向 pdf.html 发送指令并等待配对（id）的单条 done 结果。</summary>
-    private async Task<(string Name, byte[] Data)> CallPdfToolAsync(Dictionary<string, object?> payload)
-    {
-        if (PdfToolWeb.CoreWebView2 is null)
-        {
-            throw new InvalidOperationException("PDF 工具页尚未就绪，请稍候重试。");
-        }
-        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var id = Interlocked.Increment(ref _reqSeq);
-        _pendingPdf[id] = tcs;
-        payload["id"] = id;
-        try
-        {
-            PdfToolWeb.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
-            var root = await tcs.Task;
-            var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "out.pdf" : "out.pdf";
-            var b64 = root.TryGetProperty("dataBase64", out var b) ? b.GetString() ?? string.Empty : string.Empty;
-            return (name, Convert.FromBase64String(b64));
-        }
-        finally
-        {
-            _pendingPdf.Remove(id);
-        }
-    }
+    // ==================== AI 拆分 / 出题等 ====================
 
     private async void OnAiSplitClick(object sender, RoutedEventArgs e)
     {

@@ -1,5 +1,6 @@
 using AI_Tool_Box.Services;
 using Microsoft.Extensions.DependencyInjection;
+using AI_Tool_Box.Controls.Sim3D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -49,10 +50,11 @@ public sealed partial class PhysicsSimPage : Page
     private const double MinZoom = 0.5;
     private const double MaxZoom = 4.0;
 
-    // 视图平移（单位：米）：可视区域左下角对应的世界坐标；右键拖动即可平移
+    // 视图平移（单位：米）：可视区域左下角对应的世界坐标；左键拖动空白处 / 右键拖动即可平移
     private double _panX;
     private double _panY;
     private bool _panning;
+    private bool _panMoved;
     private Point _panStartPoint;
     private double _panStartX, _panStartY;
 
@@ -79,6 +81,10 @@ public sealed partial class PhysicsSimPage : Page
     private double _transientTime;
     private const double TransientDt = 0.001;
 
+    // 3D 模式
+    private bool _threeDMode;
+    private int _physics3dRev;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -94,14 +100,80 @@ public sealed partial class PhysicsSimPage : Page
         _ai = App.Services.GetRequiredService<IAiQuickService>();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _timer.Tick += (_, _) => { Step(0.016); Render(); };
+        _timer.Tick += (_, _) => { Step(0.016); Render(); if (_threeDMode) UpdatePhysics3D(); };
         _transientTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _transientTimer.Tick += (_, _) => RunTransientSteps();
-        Unloaded += (_, _) => { _timer.Stop(); _transientTimer.Stop(); };
+        Unloaded += (_, _) => { _timer.Stop(); _transientTimer.Stop(); if (Physics3D.IsFullscreen) Physics3D.SetFullscreen(false); };
+        Physics3D.FullscreenChanged += OnPhysics3DFullscreen;
 
         ApplyPreset(FreeFallScene());
         _ready = true;
         _logger.Information("PhysicsSimPage 已加载");
+    }
+
+    // ==================== 3D 模式 ====================
+
+    private void OnThreeDModeToggle(object sender, RoutedEventArgs e)
+    {
+        _threeDMode = ThreeDToggle.IsChecked == true;
+        Physics3D.Visibility = _threeDMode ? Visibility.Visible : Visibility.Collapsed;
+        BodyGrid.Visibility = _threeDMode ? Visibility.Collapsed : Visibility.Visible;
+        StatusText.Visibility = _threeDMode ? Visibility.Collapsed : Visibility.Visible;
+        if (_threeDMode)
+        {
+            UpdatePhysics3D();
+            Physics3D.ResetCamera();
+        }
+        else if (Physics3D.IsFullscreen)
+        {
+            Physics3D.SetFullscreen(false);
+        }
+    }
+
+    private void OnPhysics3DFullscreen(object? sender, bool fs)
+    {
+        Grid.SetRow(Physics3D, fs ? 0 : 1);
+        Grid.SetRowSpan(Physics3D, fs ? 3 : 1);
+        RootGrid.Padding = fs ? new Thickness(0) : new Thickness(16, 12, 16, 12);
+        RootGrid.RowSpacing = fs ? 0 : 10;
+    }
+
+    /// <summary>把当前二维场景立体化后交给 Physics3DView（运动：球→球体、连线→圆柱、面/板→长方体、弹簧→螺旋线；电路：原理图→立体元件）。</summary>
+    private void UpdatePhysics3D()
+    {
+        var scene = new Physics3DScene { Revision = ++_physics3dRev };
+        if (_circuitMode)
+        {
+            scene.IsCircuit = true;
+            foreach (var el in _elements)
+                scene.CircuitElements.Add(((float)el.X, (float)el.Y, (int)el.Kind, el.Closed));
+            var byId = _elements.ToDictionary(e => e.Id);
+            foreach (var w in _wires)
+            {
+                if (!byId.TryGetValue(w.TerminalA / 2, out var ea) || !byId.TryGetValue(w.TerminalB / 2, out var eb))
+                    continue;
+                float ax = (float)(ea.X + ((w.TerminalA % 2 == 0) ? -ElementHalfLength : ElementHalfLength));
+                float bx = (float)(eb.X + ((w.TerminalB % 2 == 0) ? -ElementHalfLength : ElementHalfLength));
+                scene.Wires.Add((ax, (float)ea.Y, bx, (float)eb.Y));
+            }
+        }
+        else
+        {
+            foreach (var b in _balls)
+                scene.Balls.Add(((float)b.X, (float)b.Y, (float)b.R));
+            foreach (var s in _segments)
+            {
+                if (s.Y2 - s.Y1 > 15) continue;
+                scene.Segments.Add(((float)s.X1, (float)s.Y1, (float)s.X2, (float)s.Y2));
+            }
+            foreach (var p in _planes)
+                scene.Planes.Add(((float)p.X1, (float)p.X2, (float)p.Y));
+            foreach (var bd in _boards)
+                scene.Boards.Add(((float)bd.X, (float)bd.Y, (float)bd.W, (float)bd.H));
+            foreach (var sp in _springs)
+                scene.Springs.Add(((float)sp.AnchorX, (float)sp.AnchorY, (float)sp.Ball.X, (float)sp.Ball.Y));
+        }
+        Physics3D.SetScene(scene);
     }
 
     // ==================== 模式切换 ====================
@@ -579,9 +651,12 @@ public sealed partial class PhysicsSimPage : Page
 
     private void OnZoomResetClick(object sender, RoutedEventArgs e)
     {
+        // 直接复位：不能再走 ZoomAt（那会以可视中心为锚点重新计算平移，导致平移量残留）
+        _zoom = 1.0;
         _panX = 0;
         _panY = 0;
-        ApplyZoom(1.0, "缩放与平移已复位。");
+        StatusText.Text = "视野已重置（缩放 100%，回到原点）。";
+        Render();
     }
 
     private void OnSimWheel(object sender, PointerRoutedEventArgs e)
@@ -594,7 +669,7 @@ public sealed partial class PhysicsSimPage : Page
         ZoomAt(delta > 0 ? _zoom * 1.1 : _zoom / 1.1, point.Position);
     }
 
-    private async void OnSimPointerPressed(object sender, PointerRoutedEventArgs e)
+    private void OnSimPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (!_ready) return;
         var pt = e.GetCurrentPoint(SimCanvas);
@@ -608,24 +683,11 @@ public sealed partial class PhysicsSimPage : Page
             if (plane is not null || board is not null)
             {
                 e.Handled = true;
-                var kind = plane is not null ? "固定水平面" : "固定木板";
-                if (await ConfirmUnlockAsync(kind))
-                {
-                    _unlockedPlane = plane;
-                    _unlockedBoard = board;
-                    StatusText.Text = $"已解锁{kind}：按住左键拖动即可移动，松开鼠标后自动重新固定。";
-                    _logger.Information("已解锁固定物体：{Kind}", kind);
-                    Render();
-                }
+                UnlockSolid(plane, board);
                 return;
             }
 
-            _panning = true;
-            _panStartPoint = pt.Position;
-            _panStartX = _panX;
-            _panStartY = _panY;
-            SimCanvas.CapturePointer(e.Pointer);
-            e.Handled = true;
+            StartPan(pt.Position, e);
             return;
         }
 
@@ -676,9 +738,8 @@ public sealed partial class PhysicsSimPage : Page
             }
             else
             {
-                _selectedElement = null;
-                UpdateParamPanel();
-                Render();
+                // 空白处：左键拖动平移视野；只单击不拖动则在松开时取消选中
+                StartPan(pt.Position, e);
             }
             return;
         }
@@ -740,7 +801,23 @@ public sealed partial class PhysicsSimPage : Page
         if (_springTool)
         {
             AddSpringAt(world.X, world.Y);
+            return;
         }
+
+        // 空白处左键拖动 = 平移视野（上下左右均可）
+        StartPan(pt.Position, e);
+    }
+
+    /// <summary>开始平移画布视野：记录起点并捕获指针，拖动过程中按住左键或右键均有效。</summary>
+    private void StartPan(Point p, PointerRoutedEventArgs e)
+    {
+        _panning = true;
+        _panMoved = false;
+        _panStartPoint = p;
+        _panStartX = _panX;
+        _panStartY = _panY;
+        SimCanvas.CapturePointer(e.Pointer);
+        e.Handled = true;
     }
 
     private void OnSimPointerMoved(object sender, PointerRoutedEventArgs e)
@@ -750,9 +827,22 @@ public sealed partial class PhysicsSimPage : Page
 
         if (_panning)
         {
+            // 兜底：指针在窗口外松开等情况收不到 PointerReleased，按键全抬起时结束平移
+            if (!pt.Properties.IsLeftButtonPressed && !pt.Properties.IsRightButtonPressed)
+            {
+                _panning = false;
+                return;
+            }
+
+            var dx = pt.Position.X - _panStartPoint.X;
+            var dy = pt.Position.Y - _panStartPoint.Y;
+            if (Math.Abs(dx) + Math.Abs(dy) < 2) return; // 小于 2px 视为单击，避免误移动
+            _panMoved = true;
+
             var scale = Math.Max(1e-6, ViewScale);
-            _panX = _panStartX - (pt.Position.X - _panStartPoint.X) / scale;
-            _panY = _panStartY + (pt.Position.Y - _panStartPoint.Y) / scale;
+            _panX = _panStartX - dx / scale;
+            _panY = _panStartY + dy / scale;
+            e.Handled = true;
             Render();
             return;
         }
@@ -817,12 +907,22 @@ public sealed partial class PhysicsSimPage : Page
 
     private void OnSimPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        var wasPanning = _panning;
+        var panMoved = _panMoved;
         _panning = false;
+        _panMoved = false;
         _dragElement = false;
         _dragSpringAnchor = null;
         _dragBall = null;
         SimCanvas.ReleasePointerCapture(e.Pointer);
         EndSolidDrag();
+
+        // 空白处按下但没有拖动 = 单击：电路模式下取消选中元件
+        if (wasPanning && !panMoved && _circuitMode)
+        {
+            _selectedElement = null;
+            StatusText.Text = "未选中元件（点击画布中的元件可编辑参数）。";
+        }
         UpdateParamPanel();
         Render();
     }
@@ -830,6 +930,7 @@ public sealed partial class PhysicsSimPage : Page
     private void OnSimPointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
         _panning = false;
+        _panMoved = false;
         _dragElement = false;
         _dragSpringAnchor = null;
         _dragBall = null;
@@ -870,6 +971,18 @@ public sealed partial class PhysicsSimPage : Page
         return _boards.FirstOrDefault(b =>
             wx >= b.X - tol && wx <= b.X + b.W + tol &&
             wy >= b.Y - tol && wy <= b.Y + b.H + tol);
+    }
+
+    /// <summary>右键点中固定物体后的“解锁并移动”流程（异步执行，不阻塞指针事件）。</summary>
+    private async void UnlockSolid(Plane? plane, Board? board)
+    {
+        var kind = plane is not null ? "固定水平面" : "固定木板";
+        if (!await ConfirmUnlockAsync(kind)) return;
+        _unlockedPlane = plane;
+        _unlockedBoard = board;
+        StatusText.Text = $"已解锁{kind}：按住左键拖动即可移动，松开鼠标后自动重新固定。";
+        _logger.Information("已解锁固定物体：{Kind}", kind);
+        Render();
     }
 
     /// <summary>右键点中固定物体后的解锁确认框：确认后可用左键拖动它。</summary>

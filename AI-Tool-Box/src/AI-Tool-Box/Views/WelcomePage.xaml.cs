@@ -1,4 +1,5 @@
 using AI_Tool_Box.Controls;
+using AI_Tool_Box.Services;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Web.WebView2.Core;
@@ -23,6 +24,12 @@ public sealed partial class WelcomePage : Page
 
     private async void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            return;
+        }
+
+        WebView2Lifecycle.Register(WelcomeWeb);
         try
         {
             // 复用 WebShell 共享 Environment，避免另建环境与用户数据目录冲突

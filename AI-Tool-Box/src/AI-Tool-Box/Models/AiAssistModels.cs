@@ -18,6 +18,9 @@ public sealed class AiAssistProfile
     /// <summary>默认模型标识（可在侧栏临时修改）。</summary>
     public string DefaultModel { get; set; } = "gpt-4o-mini";
 
+    /// <summary>该档案可选的模型候选（远端厂商来自预置表；本地档案运行时从本机读取）。</summary>
+    public List<string> Models { get; set; } = new();
+
     /// <summary>是否免鉴权（本地服务如 Ollama，无需 API-Key）。</summary>
     public bool NoKeyRequired { get; set; }
 
@@ -69,7 +72,7 @@ public static class AiProviderPresets
             BaseUrl = "https://api.deepseek.com/v1",
             Models = ["deepseek-chat", "deepseek-reasoner"],
             ApplyUrl = "https://platform.deepseek.com/api_keys",
-            Note = "deepseek-chat = 通用对话；deepseek-reasoner = 深度思考（R1）"
+            Note = "deepseek-chat = 最新 V3.x 通用对话（快、便宜）；deepseek-reasoner = R1 深度思考（推理更强、更慢）"
         },
         new()
         {
@@ -171,12 +174,12 @@ public static class AiProviderPresets
         new()
         {
             Id = "ollama",
-            DisplayName = "本地 Ollama（免鉴权）",
+            DisplayName = "本地 AI 推理（免鉴权）",
             BaseUrl = "http://localhost:11434/v1",
-            // 不预填假模型名：选中该厂商时会从本机 /api/tags 读取实际已安装模型
+            // 不预填假模型名：选中该厂商时会从本机读取实际可用模型
             Models = Array.Empty<string>(),
             NoKeyRequired = true,
-            Note = "先在本机运行 ollama serve；模型列表会自动读取本机已 pull 的模型"
+            Note = "本地 llama.cpp（CUDA 显存适配），无需启动 Ollama；复用设置中的运行时和 GGUF，首次加载后常驻"
         }
     ];
 }
@@ -198,35 +201,39 @@ public sealed class AiAssistSettings
             DisplayName = "OpenAI",
             Kind = "openai",
             BaseUrl = "https://api.openai.com/v1",
-            DefaultModel = "gpt-4o-mini"
+            DefaultModel = "gpt-4o-mini",
+            Models = ["gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o4-mini"]
         },
         new()
         {
             DisplayName = "DeepSeek",
             Kind = "openai",
             BaseUrl = "https://api.deepseek.com/v1",
-            DefaultModel = "deepseek-chat"
+            DefaultModel = "deepseek-chat",
+            Models = ["deepseek-chat", "deepseek-reasoner"]
         },
         new()
         {
             DisplayName = "Anthropic",
             Kind = "anthropic",
             BaseUrl = "https://api.anthropic.com",
-            DefaultModel = "claude-sonnet-4-5"
+            DefaultModel = "claude-sonnet-4-5",
+            Models = ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"]
         },
         new()
         {
             DisplayName = "Gemini（OpenAI 兼容端点）",
             Kind = "openai",
             BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            DefaultModel = "gemini-2.5-flash"
+            DefaultModel = "gemini-2.5-flash",
+            Models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"]
         },
         new()
         {
-            DisplayName = "本地 Ollama（免鉴权）",
+            DisplayName = "本地 AI 推理（免鉴权）",
             Kind = "openai",
             BaseUrl = "http://localhost:11434/v1",
-            // 留空：首次选中档案时从本机 /api/tags 读取实际已安装模型并自动填入
+            // 留空：首次选中档案时读取本机实际可用模型并自动填入
             DefaultModel = string.Empty,
             NoKeyRequired = true
         }

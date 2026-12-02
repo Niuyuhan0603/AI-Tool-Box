@@ -46,6 +46,12 @@ public partial class App : Application
     {
         Log.Error(e.Exception, "XAML 未处理异常：{Message}", e.Message);
         System.Diagnostics.Trace.WriteLine($"XAML 未处理异常：{e.Exception}");
+        // 若异常发生在退出清理过程中（WebView2.Close 阶段等），再兜底调用一次统一关闭（幂等）；
+        // 普通页面异常仍标记 Handled 后继续运行，避免误关全部 WebView2 造成功能中断。
+        if (WebView2Lifecycle.IsShuttingDown)
+        {
+            _ = WebView2Lifecycle.ShutdownAllAsync();
+        }
         // 已记录即可安全继续运行（页面级失败不影响其他功能）
         e.Handled = true;
     }
@@ -114,7 +120,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>进程退出回调：刷新日志缓冲并释放 DI 容器。</summary>
+    /// <summary>进程退出回调：兜底回收残留 WebView2 子进程，刷新日志缓冲并释放 DI 容器。</summary>
     /// <param name="sender">事件发送者。</param>
     /// <param name="e">进程退出事件参数。</param>
     private void OnProcessExit(object? sender, EventArgs e)
@@ -122,6 +128,28 @@ public partial class App : Application
         try
         {
             Log.Information("=== AI-Tool-Box 进程退出 ===");
+            if (!WebView2Lifecycle.IsShuttingDown)
+            {
+                // 正常退出应由 MainWindow / 托盘退出触发统一关闭；走到这里说明该路径未执行
+                Log.Warning("进程退出时尚未执行 WebView2 统一关闭，执行兜底强制回收");
+            }
+
+            // 兜底：无论走哪条退出路径，都在进程真正结束前再杀一次本应用派生的
+            // msedgewebview2 子进程（最多等待约 800ms），避免内核进程在父进程消失后继续占用内存。
+            try
+            {
+                int killed = WebView2ProcessReaper.KillDescendants(Environment.ProcessId);
+                if (killed > 0)
+                {
+                    Log.Information("进程退出兜底：清理 {Count} 个 msedgewebview2 子进程", killed);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "进程退出兜底回收 WebView2 子进程失败（可忽略）");
+            }
+
+            WebView2Lifecycle.LogResidualProcessCount();
             _host.Dispose();
         }
         catch (Exception ex)

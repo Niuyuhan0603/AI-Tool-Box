@@ -12,7 +12,7 @@ using System.Text.Json.Serialization;
 namespace AI_Tool_Box.Services;
 
 /// <summary>局域网 AI 服务实现：
-/// 1) 服务端：HttpListener 代理转发到本机 Ollama/Api（黑白名单 + 授权询问）；
+/// 1) 服务端：HttpListener 提供 Ollama/OpenAI 兼容接口，默认用进程内 LLamaSharp 推理（不依赖 11434），也可转发到 API；
 /// 2) UDP 9532 广播心跳（服务端广播 Hello）；客户端 ScanPeersAsync 监听 4 秒汇总；
 /// 3) 持久化 lanai_settings.json 到 LOCALAPPDATA\AI-Tool-Box\webdata\。</summary>
 public sealed class LanAiService : ILanAiService, IDisposable
@@ -38,6 +38,7 @@ public sealed class LanAiService : ILanAiService, IDisposable
     private int _actualPort;
 
     private readonly IApiKeyService? _apiKeyService;  // 允许转发 API 时读取 BaseUrl/Key
+    private readonly IOllamaService? _ollama;         // 进程内推理（后端=本地 AI 推理时使用，不依赖 11434）
 
     /// <inheritdoc/>
     public LanAiSettings Settings { get; private set; } = new();
@@ -62,14 +63,27 @@ public sealed class LanAiService : ILanAiService, IDisposable
 
     /// <inheritdoc/>
     public string InfoText =>
-        $"{Environment.MachineName} @ {LocalIp}:{ActualServerPort} | 后端：{(Settings.Backend == LanAiBackend.Ollama ? "Ollama" : (Settings.AllowApiForward ? "API(允许转发)" : "API(禁止转发)"))}";
+        $"{Environment.MachineName} @ {LocalIp}:{ActualServerPort} | 后端：{(Settings.Backend == LanAiBackend.Ollama ? (IsLocalBackend ? "本地 AI 推理（进程内）" : "本地 AI 推理（HTTP）") : (Settings.AllowApiForward ? "API(允许转发)" : "API(禁止转发)"))}";
+
+    /// <summary>当前后端是否为进程内推理（留空 / inproc:// / 回环地址均视为本地，不依赖 11434）。</summary>
+    private bool IsLocalBackend =>
+        Settings.Backend == LanAiBackend.Ollama &&
+        (string.IsNullOrWhiteSpace(Settings.OllamaBaseUrl)
+         || Settings.OllamaBaseUrl.StartsWith("inproc", StringComparison.OrdinalIgnoreCase)
+         || OllamaService.IsLoopbackEndpoint(Settings.OllamaBaseUrl));
+
+    /// <summary>进程内推理服务（优先构造注入；未注入时从 DI 容器按需获取）。</summary>
+    private IOllamaService? LocalOllama =>
+        _ollama ?? App.Services.GetService(typeof(IOllamaService)) as IOllamaService;
 
     /// <summary>初始化：加载 JSON；解析本机 IP。</summary>
-    public LanAiService(ILogger logger, DispatcherQueue dispatcher, IApiKeyService? apiKeyService = null)
+    public LanAiService(ILogger logger, DispatcherQueue dispatcher, IApiKeyService? apiKeyService = null,
+        IOllamaService? ollama = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _apiKeyService = apiKeyService;
+        _ollama = ollama;
         LocalIp = GetLocalLanIp();
         LoadSettings();
     }
@@ -276,7 +290,22 @@ public sealed class LanAiService : ILanAiService, IDisposable
                 }
             }
 
-            // 2) 决定转发目标
+            // 2) 读取入站请求 Body（本地进程内处理与转发都需要）
+            byte[] body;
+            using (var reqBody = new MemoryStream())
+            {
+                if (req.InputStream is not null) await req.InputStream.CopyToAsync(reqBody);
+                body = reqBody.ToArray();
+            }
+
+            // 3) 后端 = 本地 AI 推理：进程内直接响应，不依赖 ollama 进程 / 11434 端口
+            if (IsLocalBackend)
+            {
+                await HandleLocalRequestAsync(ctx, body);
+                return;
+            }
+
+            // 4) 决定转发目标
             string? target = BuildForwardTarget(req.Url?.PathAndQuery ?? "/");
             if (target is null)
             {
@@ -288,15 +317,10 @@ public sealed class LanAiService : ILanAiService, IDisposable
                 return;
             }
 
-            // 3) 读取入站请求 Body
-            using var reqBody = new MemoryStream();
-            if (req.InputStream is not null) await req.InputStream.CopyToAsync(reqBody);
-            reqBody.Position = 0;
-
             using var fwdReq = new HttpRequestMessage(new HttpMethod(req.HttpMethod), target);
-            if (reqBody.Length > 0)
+            if (body.Length > 0)
             {
-                var content = new ByteArrayContent(reqBody.ToArray());
+                var content = new ByteArrayContent(body);
                 if (req.ContentType is not null) content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(req.ContentType);
                 fwdReq.Content = content;
             }
@@ -331,6 +355,206 @@ public sealed class LanAiService : ILanAiService, IDisposable
             }
             catch { }
         }
+    }
+
+    /// <summary>
+    /// 进程内响应 Ollama / OpenAI 兼容端点（模型列表与对话/补全），不依赖 ollama.exe 或 11434 端口。
+    /// 仅提供最小可用集合：/api/tags、/api/chat、/api/generate、/v1/models、/v1/chat/completions、/v1/completions。
+    /// </summary>
+    private async Task HandleLocalRequestAsync(HttpListenerContext ctx, byte[] body)
+    {
+        var req = ctx.Request;
+        var resp = ctx.Response;
+        var path = (req.Url?.AbsolutePath ?? "/").TrimEnd('/');
+        if (path.Length == 0) path = "/";
+        var isPost = string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            var ollama = LocalOllama;
+            if (ollama is null)
+            {
+                await WriteJsonAsync(resp, (int)HttpStatusCode.ServiceUnavailable,
+                    new { error = "进程内推理服务未注册" });
+                return;
+            }
+
+            var models = await ollama.ListModelsAsync();
+
+            if (!isPost && (path.Equals("/api/tags", StringComparison.OrdinalIgnoreCase)
+                            || path.Equals("/v1/models", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (path.StartsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        @object = "list",
+                        data = models.Select(n => new { id = n, @object = "model", created = 0, owned_by = "local" })
+                    });
+                }
+                else
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        models = models.Select(n => new { name = n, model = n, size = 0 })
+                    });
+                }
+                return;
+            }
+
+            JsonElement root = default;
+            if (body.Length > 0)
+            {
+                using var doc = JsonDocument.Parse(body);
+                root = doc.RootElement.Clone();
+            }
+
+            string? requestedModel = root.ValueKind == JsonValueKind.Object
+                                     && root.TryGetProperty("model", out var m)
+                ? m.GetString()
+                : null;
+            var model = string.IsNullOrWhiteSpace(requestedModel) ? models.FirstOrDefault() : requestedModel;
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                await WriteJsonAsync(resp, (int)HttpStatusCode.ServiceUnavailable,
+                    new { error = "本机没有可用的 GGUF 模型" });
+                return;
+            }
+
+            if (isPost && path.Equals("/api/chat", StringComparison.OrdinalIgnoreCase)
+                       || isPost && path.Equals("/v1/chat/completions", StringComparison.OrdinalIgnoreCase))
+            {
+                var turns = ParseTurns(root);
+                if (turns.Count == 0)
+                {
+                    await WriteJsonAsync(resp, (int)HttpStatusCode.BadRequest, new { error = "messages 为空" });
+                    return;
+                }
+
+                var sb = new StringBuilder();
+                await ollama.GenerateChatStreamAsync(model, turns, s => sb.Append(s));
+                var text = sb.ToString();
+
+                if (path.StartsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        id = "chatcmpl-" + Guid.NewGuid().ToString("N")[..12],
+                        @object = "chat.completion",
+                        created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                        model,
+                        choices = new[]
+                        {
+                            new { index = 0, message = new { role = "assistant", content = text }, finish_reason = "stop" }
+                        }
+                    });
+                }
+                else
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        model,
+                        created_at = DateTimeOffset.UtcNow,
+                        message = new { role = "assistant", content = text },
+                        done = true,
+                        done_reason = "stop"
+                    });
+                }
+                return;
+            }
+
+            if (isPost && path.Equals("/api/generate", StringComparison.OrdinalIgnoreCase)
+                       || isPost && path.Equals("/v1/completions", StringComparison.OrdinalIgnoreCase))
+            {
+                var prompt = root.ValueKind == JsonValueKind.Object
+                             && root.TryGetProperty("prompt", out var p) ? p.GetString() : null;
+                if (string.IsNullOrWhiteSpace(prompt))
+                {
+                    await WriteJsonAsync(resp, (int)HttpStatusCode.BadRequest, new { error = "prompt 为空" });
+                    return;
+                }
+
+                var sb = new StringBuilder();
+                await ollama.GenerateStreamAsync(model, prompt, s => sb.Append(s));
+                var text = sb.ToString();
+
+                if (path.StartsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        id = "cmpl-" + Guid.NewGuid().ToString("N")[..12],
+                        @object = "text_completion",
+                        created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                        model,
+                        choices = new[] { new { text, index = 0, finish_reason = "stop" } }
+                    });
+                }
+                else
+                {
+                    await WriteJsonAsync(resp, 200, new { model, response = text, done = true });
+                }
+                return;
+            }
+
+            await WriteJsonAsync(resp, (int)HttpStatusCode.NotFound,
+                new { error = $"进程内后端不支持该端点：{req.HttpMethod} {path}" });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "进程内 AI 请求失败 {Method} {Path}", req.HttpMethod, path);
+            try
+            {
+                await WriteJsonAsync(resp, (int)HttpStatusCode.InternalServerError,
+                    new { error = ex.Message });
+            }
+            catch { }
+        }
+    }
+
+    private static async Task WriteJsonAsync(HttpListenerResponse resp, int statusCode, object payload)
+    {
+        resp.StatusCode = statusCode;
+        resp.ContentType = "application/json; charset=utf-8";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+        resp.ContentLength64 = bytes.Length;
+        await resp.OutputStream.WriteAsync(bytes);
+        resp.Close();
+    }
+
+    /// <summary>解析聊天消息（兼容 OpenAI content 字符串与分段数组）。</summary>
+    private static List<ChatTurn> ParseTurns(JsonElement root)
+    {
+        var turns = new List<ChatTurn>();
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("messages", out var messages)
+            || messages.ValueKind != JsonValueKind.Array)
+        {
+            return turns;
+        }
+
+        foreach (var m in messages.EnumerateArray())
+        {
+            var role = m.TryGetProperty("role", out var r) ? r.GetString() ?? "user" : "user";
+            var content = m.TryGetProperty("content", out var c) ? ReadContent(c) : string.Empty;
+            if (!string.IsNullOrWhiteSpace(content))
+            {
+                turns.Add(new ChatTurn { Role = role, Content = content });
+            }
+        }
+        return turns;
+    }
+
+    private static string ReadContent(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.String) return element.GetString() ?? string.Empty;
+        if (element.ValueKind != JsonValueKind.Array) return string.Empty;
+
+        var sb = new StringBuilder();
+        foreach (var part in element.EnumerateArray())
+        {
+            if (part.TryGetProperty("text", out var t)) sb.AppendLine(t.GetString());
+        }
+        return sb.ToString();
     }
 
     private string? BuildForwardTarget(string pathAndQuery)
@@ -375,6 +599,13 @@ public sealed class LanAiService : ILanAiService, IDisposable
     {
         needConfirm = false;
         pending = null;
+
+        // 本机回环（自检 / 本机客户端）始终放行，避免弹授权窗
+        if (IPAddress.TryParse(ip, out var parsed) && IPAddress.IsLoopback(parsed))
+        {
+            return 1;
+        }
+
         bool isBlack = Settings.Blacklist.Any(b => NormalizeIp(b) == NormalizeIp(ip));
         bool isWhite = Settings.Whitelist.Any(w => NormalizeIp(w) == NormalizeIp(ip));
         if (Settings.Mode == LanAiAuthMode.Blacklist)
@@ -498,6 +729,112 @@ public sealed class LanAiService : ILanAiService, IDisposable
             return entry.HostName;
         }
         catch { return "未知设备"; }
+    }
+
+    /// <inheritdoc/>
+    public async Task<LanAiSelfTestReport> RunSelfTestAsync(CancellationToken cancellationToken = default)
+    {
+        var items = new List<LanAiSelfTestItem>();
+
+        // 1) 进程内推理服务（不依赖 ollama.exe / 11434）
+        var ollama = LocalOllama;
+        var modelCount = 0;
+        if (ollama is null)
+        {
+            items.Add(new LanAiSelfTestItem { Name = "进程内推理服务", Ok = false, Detail = "未注册 IOllamaService" });
+        }
+        else
+        {
+            try
+            {
+                var models = await ollama.ListModelsAsync(cancellationToken);
+                modelCount = models.Count;
+                items.Add(new LanAiSelfTestItem
+                {
+                    Name = "进程内推理服务",
+                    Ok = modelCount > 0,
+                    Detail = modelCount > 0
+                        ? $"可用模型 {modelCount} 个（上下文 {ollama.ContextSize} token）"
+                        : "未找到 GGUF 模型（请检查 Ollama 模型目录或 Assets\\models）"
+                });
+            }
+            catch (Exception ex)
+            {
+                items.Add(new LanAiSelfTestItem { Name = "进程内推理服务", Ok = false, Detail = ex.Message });
+            }
+        }
+
+        // 2) HTTP 端口监听
+        var listening = IsServerRunning;
+        var port = _actualPort;
+        var portOk = false;
+        if (listening)
+        {
+            try
+            {
+                using var tcp = new TcpClient();
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(1.5));
+                await tcp.ConnectAsync(IPAddress.Loopback, port, cts.Token);
+                portOk = tcp.Connected;
+            }
+            catch
+            {
+                portOk = false;
+            }
+        }
+        items.Add(new LanAiSelfTestItem
+        {
+            Name = "HTTP 端口监听",
+            Ok = portOk,
+            Detail = listening
+                ? (portOk ? $"127.0.0.1:{port} 可连接" : $"端口 {port} 无法连接")
+                : "服务端未启动（可点顶部「开启服务端」）"
+        });
+
+        // 3) 本地 HTTP /api/tags（最小连通性）
+        if (portOk && IsLocalBackend)
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+                var json = await http.GetStringAsync($"http://127.0.0.1:{port}/api/tags", cancellationToken);
+                using var doc = JsonDocument.Parse(json);
+                var count = doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array
+                    ? arr.GetArrayLength()
+                    : 0;
+                items.Add(new LanAiSelfTestItem
+                {
+                    Name = "本地 HTTP /api/tags",
+                    Ok = count > 0,
+                    Detail = $"返回模型 {count} 个"
+                });
+            }
+            catch (Exception ex)
+            {
+                items.Add(new LanAiSelfTestItem { Name = "本地 HTTP /api/tags", Ok = false, Detail = ex.Message });
+            }
+        }
+        else
+        {
+            items.Add(new LanAiSelfTestItem
+            {
+                Name = "本地 HTTP /api/tags",
+                Ok = false,
+                Detail = !portOk ? "跳过：服务端未监听" : "跳过：后端不是本地 AI 推理"
+            });
+        }
+
+        // 4) 与 Ollama 进程解耦说明
+        items.Add(new LanAiSelfTestItem
+        {
+            Name = "Ollama 进程依赖",
+            Ok = modelCount > 0,
+            Detail = "无：进程内 LLamaSharp 推理，不读取 11434 端口、无需 ollama serve"
+        });
+
+        _logger.Information("局域网 AI 自检完成：{Summary}", new LanAiSelfTestReport { Items = items }.Summary);
+        return new LanAiSelfTestReport { Items = items };
     }
 
     // ============== 客户端 ==============

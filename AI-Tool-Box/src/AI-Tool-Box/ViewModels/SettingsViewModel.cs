@@ -83,10 +83,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IAiAssistSettingsService _assist;
     private readonly AiAssistViewModel _assistVm;
     private readonly EdgeExtensionService _edge;
+    private readonly IOllamaService _local;
 
     public SettingsViewModel(ILogger logger, IUsageTracker usage, IAppSettingsService settings,
         FfmpegLocator ffmpeg, IApiAiService api, IApiKeyService keyStore, IAiAssistSettingsService assist,
-        AiAssistViewModel assistVm, EdgeExtensionService edge)
+        AiAssistViewModel assistVm, EdgeExtensionService edge, IOllamaService local)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
@@ -97,6 +98,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _assist = assist ?? throw new ArgumentNullException(nameof(assist));
         _assistVm = assistVm ?? throw new ArgumentNullException(nameof(assistVm));
         _edge = edge ?? throw new ArgumentNullException(nameof(edge));
+        _local = local ?? throw new ArgumentNullException(nameof(local));
 
         // 初始快照
         RefreshUsage();
@@ -326,21 +328,27 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (value.NoKeyRequired) _ = LoadLocalPresetModelsAsync(value);
     }
 
-    /// <summary>读取本机 Ollama 实际已安装模型，填充预置厂商的模型下拉。</summary>
+    /// <summary>读取本机实际可用模型，填充预置厂商的模型下拉。</summary>
     private async Task LoadLocalPresetModelsAsync(AiProviderPreset preset)
     {
-        var models = await OllamaService.ListModelsAtAsync(preset.BaseUrl);
+        var models = await ListModelsForAsync(preset.BaseUrl);
         if (SelectedAssistPreset is null || SelectedAssistPreset.Id != preset.Id) return;
         if (models.Count == 0)
         {
-            PresetHint = $"未连接到 {preset.BaseUrl}：请先启动 ollama（ollama serve），确认端口后重试。";
+            PresetHint = "本机暂无可用的 GGUF 模型：请先把模型下载到 Ollama 模型目录，或放入 Assets\\models。";
             return;
         }
         PresetModels.Clear();
         foreach (var m in models) PresetModels.Add(m);
         PresetModel = models[0];
-        PresetHint = $"已读取本机 {models.Count} 个已安装模型：{string.Join("、", models)}";
+        PresetHint = $"已读取本机 {models.Count} 个可用模型：{string.Join("、", models)}";
     }
+
+    /// <summary>本地回环地址直接枚举本机 GGUF（进程内推理）；远端地址走 /api/tags。</summary>
+    private async Task<IReadOnlyList<string>> ListModelsForAsync(string? baseUrl) =>
+        OllamaService.IsLoopbackEndpoint(baseUrl)
+            ? await _local.ListModelsAsync()
+            : await OllamaService.ListModelsAtAsync(baseUrl ?? string.Empty);
 
     /// <summary>按预置厂商一键添加或更新档案（含 API-Key 写入），保存后自动做连通性测试。</summary>
     [RelayCommand]
@@ -367,8 +375,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             : PresetModel.Trim();
         if (string.IsNullOrWhiteSpace(model) && preset.NoKeyRequired)
         {
-            // 本地免鉴权服务（Ollama）：不使用预填的假模型名，改为本机实际已安装的模型
-            var local = await OllamaService.ListModelsAtAsync(preset.BaseUrl);
+            // 本地免鉴权服务：不使用预填的假模型名，改为本机实际可用模型
+            var local = await ListModelsForAsync(preset.BaseUrl);
             model = local.FirstOrDefault() ?? string.Empty;
             if (local.Count > 0)
             {
@@ -500,6 +508,19 @@ public sealed partial class SettingsViewModel : ObservableObject
             {
                 row.TestResult = "基地址为空";
                 Status = $"「{row.DisplayName}」基地址为空。";
+                return;
+            }
+
+            // 本地档案走进程内推理：不探测 HTTP 端口，直接确认本机有可用模型
+            if (row.Profile.NoKeyRequired && OllamaService.IsLoopbackEndpoint(row.Profile.BaseUrl))
+            {
+                var localModels = await _local.ListModelsAsync();
+                watch.Stop();
+                row.TestResult = localModels.Count > 0
+                    ? $"✓ 本地推理可用（{localModels.Count} 个模型，{watch.ElapsedMilliseconds} ms）"
+                    : "✗ 本机未找到可用的 GGUF 模型";
+                Status = $"「{row.DisplayName}」{row.TestResult}";
+                _logger.Information("本地推理连通性测试：{Name} {Result}", row.DisplayName, row.TestResult);
                 return;
             }
 

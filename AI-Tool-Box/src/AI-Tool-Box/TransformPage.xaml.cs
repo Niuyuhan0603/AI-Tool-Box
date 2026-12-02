@@ -1,4 +1,5 @@
 using AI_Tool_Box.Controls;
+using AI_Tool_Box.Services;
 using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -20,27 +21,16 @@ public sealed partial class TransformPage : Page
         // 初始选中项与当前模式对齐（若当前为下载模式/未知，则回落到默认的 DOCX→PDF）
         SyncSelectorsFromMode();
 
-        // 隐藏 WebView2 工具页：PDF 工具（构建后随 Assets\Web 内容复制到输出目录）
-        PdfWeb.Source = new Uri(AppContext.BaseDirectory + "Assets/Web/pdf.html");
-        // 关键修复：复用 WebShell 共享 Environment，避免无参 EnsureCoreWebView2Async 另建环境
-        // 与用户数据目录冲突（NRE 根因）。WinUI 3 版 WebView2 无 CoreWebView2InitializationCompleted 事件。
-        PdfWeb.Loaded += async (_, _) =>
-        {
-            try
-            {
-                await PdfWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
-                PdfWeb.CoreWebView2.WebMessageReceived += (_, e) => ViewModel.OnPdfWebMessage(e.WebMessageAsJson);
-                ViewModel.AttachPdfWeb(PdfWeb.CoreWebView2);
-            }
-            catch (Exception ex)
-            {
-                ViewModel.OnPdfWebInitFailed(ex.Message);
-            }
-        };
-
-        // 隐藏 WebView2：专用于 DOCX → PDF 的打印渲染（打印前会 Navigate 到临时 HTML）
+        // 隐藏 WebView2：专用于 DOCX → PDF 的打印渲染（打印前会 Navigate 到临时 HTML）。
+        // PDF 编辑/文本提取已迁移到纯 C#（PDFsharp）+ lit.exe，无需隐藏工具页。
         PrintWeb.Loaded += async (_, _) =>
         {
+            if (WebView2Lifecycle.IsShuttingDown)
+            {
+                return;
+            }
+
+            WebView2Lifecycle.Register(PrintWeb);
             try
             {
                 await PrintWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
@@ -48,7 +38,8 @@ public sealed partial class TransformPage : Page
             }
             catch (Exception ex)
             {
-                ViewModel.OnPdfWebInitFailed(ex.Message);
+                Serilog.Log.Error(ex, "PDF 打印 WebView2 初始化失败");
+                ViewModel.OnPrintWebInitFailed(ex.Message);
             }
         };
     }
@@ -67,9 +58,11 @@ public sealed partial class TransformPage : Page
         OfficeImagesToPdfPanel.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
         OfficeMergePdfPanel.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
         OfficePdfToPngPanel.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
+        OfficeEpubToPdfPanel.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
 
         if (idx == 0) ViewModel.Mode = TransformMode.DocxToPdf;
         else if (idx == 1) ViewModel.Mode = TransformMode.PdfToDocx;
+        else if (idx == 5) ViewModel.Mode = TransformMode.EpubToPdf;
     }
 
     /// <summary>
@@ -94,6 +87,7 @@ public sealed partial class TransformPage : Page
     private void OnRunPdfToDocx(object sender, RoutedEventArgs e) => RunMode(TransformMode.PdfToDocx);
     private void OnRunVideoToMp4(object sender, RoutedEventArgs e) => RunMode(TransformMode.VideoToMp4);
     private void OnRunMediaConvert(object sender, RoutedEventArgs e) => RunMode(TransformMode.MediaConvert);
+    private void OnRunEpubToPdf(object sender, RoutedEventArgs e) => RunMode(TransformMode.EpubToPdf);
 
     private void RunMode(TransformMode mode)
     {
@@ -114,6 +108,9 @@ public sealed partial class TransformPage : Page
                 break;
             case TransformMode.MediaConvert:
                 MediaSelector.SelectedIndex = 1;
+                break;
+            case TransformMode.EpubToPdf:
+                OfficeSelector.SelectedIndex = 5;
                 break;
             case TransformMode.DocxToPdf:
             default:

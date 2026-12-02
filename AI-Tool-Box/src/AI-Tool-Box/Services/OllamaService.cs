@@ -1,82 +1,18 @@
 using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
-using Serilog;
 
 namespace AI_Tool_Box.Services;
 
-/// <summary>Ollama 本地 AI 服务实现：通过 HTTP 调用 Ollama REST API（/api/tags 列模型，/api/generate 流式生成）。</summary>
-public sealed class OllamaService : IOllamaService
+/// <summary>
+/// Ollama HTTP 探测工具：探测任意基地址（…、…/v1）的 /api/tags，返回已安装模型名。
+/// 仅保留静态辅助方法；应用内推理已由 <see cref="LlamaCppService"/>（进程内 LLamaSharp）承担，
+/// 旧的 HTTP 实例实现（面向 IOllamaService 的 BaseUrl/ListModelsAsync/GenerateStreamAsync）已移除。
+/// </summary>
+public static class OllamaService
 {
-    private static readonly Uri DefaultBase = new("http://localhost:11434");
-    private readonly ILogger _logger;
-    private readonly HttpClient _http;
-
-    /// <summary>初始化 OllamaService 并创建内部 HttpClient。</summary>
-    /// <param name="logger">日志器。</param>
-    public OllamaService(ILogger logger)
-    {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _http = new HttpClient { BaseAddress = DefaultBase, Timeout = TimeSpan.FromMinutes(10) };
-        BaseUrl = DefaultBase.ToString();
-    }
-
-    /// <inheritdoc/>
-    public string BaseUrl
-    {
-        get => _http.BaseAddress?.ToString() ?? DefaultBase.ToString();
-        set
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return;
-            }
-            try
-            {
-                _http.BaseAddress = new Uri(value.TrimEnd('/') + "/");
-                _logger.Information("Ollama 基地址已更新：{Url}", _http.BaseAddress);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "Ollama 基地址无效：{Url}", value);
-            }
-        }
-    }
-
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var resp = await _http.GetAsync("/api/tags", cancellationToken);
-            resp.EnsureSuccessStatusCode();
-
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cancellationToken));
-            var list = new List<string>();
-            if (doc.RootElement.TryGetProperty("models", out var models))
-            {
-                foreach (var m in models.EnumerateArray())
-                {
-                    if (m.TryGetProperty("name", out var name))
-                    {
-                        list.Add(name.GetString() ?? string.Empty);
-                    }
-                }
-            }
-            _logger.Information("Ollama 模型列表：{Count} 个", list.Count);
-            return list;
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "列出 Ollama 模型失败");
-            return Array.Empty<string>();
-        }
-    }
-
     /// <summary>
     /// 探测任意地址（如 http://localhost:11434 或 …/v1）的 Ollama /api/tags，返回实际已安装模型。
-    /// 供侧栏 AI 辅助与设置页填充真实模型（不修改共享 BaseUrl，服务不可用时返回空列表）。
+    /// 服务不可用时返回空列表。
     /// </summary>
     public static async Task<IReadOnlyList<string>> ListModelsAtAsync(string baseUrl, CancellationToken cancellationToken = default)
     {
@@ -103,6 +39,16 @@ public sealed class OllamaService : IOllamaService
         return b;
     }
 
+    /// <summary>是否为指向本机回环地址的端点（空基地址也视为本地）。本地端点走进程内推理，不依赖外部服务。</summary>
+    public static bool IsLoopbackEndpoint(string? baseUrl)
+    {
+        var b = (baseUrl ?? string.Empty).Trim();
+        if (b.Length == 0) return true;
+        if (!Uri.TryCreate(ToOllamaRoot(b), UriKind.Absolute, out var uri)) return false;
+        return uri.IsLoopback
+               || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static readonly HttpClient ProbeHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     private static List<string> ReadTagNames(JsonElement root)
@@ -120,60 +66,5 @@ public sealed class OllamaService : IOllamaService
             }
         }
         return list;
-    }
-
-    /// <inheritdoc/>
-    public async Task GenerateStreamAsync(string model, string prompt, Action<string> onChunk, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("模型名不能为空", nameof(model));
-        }
-        if (string.IsNullOrWhiteSpace(prompt))
-        {
-            throw new ArgumentException("提示词不能为空", nameof(prompt));
-        }
-
-        var payload = new
-        {
-            model,
-            prompt,
-            stream = true
-        };
-        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8);
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-
-        using var resp = await _http.PostAsync("/api/generate", content, cancellationToken);
-        resp.EnsureSuccessStatusCode();
-
-        using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken);
-        using var reader = new StreamReader(stream);
-
-        while (!reader.EndOfStream)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var line = await reader.ReadLineAsync(cancellationToken);
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            try
-            {
-                using var chunk = JsonDocument.Parse(line);
-                if (chunk.RootElement.TryGetProperty("response", out var text))
-                {
-                    var t = text.GetString();
-                    if (!string.IsNullOrEmpty(t))
-                    {
-                        onChunk(t);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "解析 Ollama 流式响应失败：{Line}", line);
-            }
-        }
     }
 }

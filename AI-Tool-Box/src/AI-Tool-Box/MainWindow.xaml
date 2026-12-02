@@ -67,7 +67,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="Ollama" Content="本地 Ollama">
+                <NavigationViewItem Tag="Ollama" Content="本地 AI 推理">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE99A;"/>
                     </NavigationViewItem.Icon>

@@ -115,6 +115,10 @@ powershell -ExecutionPolicy Bypass -File .\release.ps1
 
 ## 使用说明
 
+- **本轮开发版**：双击仓库根目录 `启动最新编译版.cmd`，启动最新的 Release 构建；`Publish` 与根目录 `ReleaseVersion.exe` 不会随编译自动更新。修改范围、手动验收步骤及保真限制见 [本轮修改与手动验收](本轮修改与手动验收.md)。
+- **本地推理**：复用用户安装的完整 llama.cpp（`llama-server.exe` 与配套 CUDA/ggml DLL），不再打包 LLamaSharp；可在“本地 AI 推理”页指定运行时路径，或从已配置的多模态 CLI 同目录自动定位。
+- **办公编辑**：DOCX/PPTX 使用 C# Open XML 导入导出；文档提供分页纸张/页边距，演示提供单页画布/缩略图导航。复杂 Office 对象与任意 HTML 交互不保证原生 Office 保真，XLSX 仍需可选扩展。
+
 - 首次使用请到「设置」页配置需要的 **API Key**（AI 功能）与 **FFmpeg 路径**（文件转换）。
 - 关闭主窗口默认 **缩小至托盘**（后台任务不中断），可在「设置 → 常规」修改为直接退出。
 

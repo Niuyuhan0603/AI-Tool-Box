@@ -5,11 +5,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        EPUB 阅读器（epub.js 0.3.93 + JSZip，WebView2 内嵌 Assets/Web/epub.html）：
-        Row0 工具行：打开 EPUB / 上一页 / 页码 / 下一页 / 目录 / 字号 A- A+ / 夜间模式；
-        Row1 内容区：左 WebView2 阅读区 + 右目录面板（可折叠）；
+        EPUB 阅读器（纯 C#：VersOne.Epub 解析 + HtmlAgilityPack 章节结构化，原生 WinUI 控件渲染，无任何 JS / WebView2）：
+        Row0 工具行：打开 EPUB / 上一页 / 页码 / 下一页 / 目录 / 字号 A- A+ / 夜间模式（横向可滚动，窄窗口下按钮仍可见）；
+        Row1 内容区：左 ScrollViewer + RichTextBlock 正文区 + 右目录面板（可折叠）；
         Row2 状态栏。
-        整页 AllowDrop 支持 .epub 拖入；宿主↔JS 消息协议见 epub.html 头部注释。
+        整页 AllowDrop 支持 .epub 拖入。
     -->
     <Grid Padding="16" RowSpacing="12"
           Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
@@ -22,40 +22,50 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- ===== Row 0: 工具行 ===== -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <Button Content="打开 EPUB…"
-                    Style="{StaticResource AccentButtonStyle}"
-                    Click="OnOpenClick"/>
-            <Button Content="◀ 上一页"
-                    ToolTipService.ToolTip="上一页（←）"
-                    Click="OnPrevClick"/>
-            <TextBlock x:Name="PageIndicator"
-                       Text="– / –"
-                       VerticalAlignment="Center"
-                       MinWidth="80"
-                       TextAlignment="Center"
-                       Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
-            <Button Content="下一页 ▶"
-                    ToolTipService.ToolTip="下一页（→）"
-                    Click="OnNextClick"/>
-            <Button x:Name="TocButton"
-                    Content="目录"
-                    ToolTipService.ToolTip="显示 / 隐藏右侧目录面板"
-                    Click="OnTocClick"/>
-            <Button Content="A-"
-                    ToolTipService.ToolTip="减小字号"
-                    Padding="12,4"
-                    Click="OnFontMinusClick"/>
-            <Button Content="A+"
-                    ToolTipService.ToolTip="增大字号"
-                    Padding="12,4"
-                    Click="OnFontPlusClick"/>
-            <Button x:Name="ThemeButton"
-                    Content="夜间模式"
-                    ToolTipService.ToolTip="切换阅读区夜间 / 日间主题"
-                    Click="OnThemeClick"/>
-        </StackPanel>
+        <!-- ===== Row 0: 工具行（横向 ScrollViewer 包裹，窄窗口下可横向滚动，保证所有按钮可见） ===== -->
+        <ScrollViewer Grid.Row="0"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled"
+                      HorizontalScrollMode="Auto"
+                      VerticalScrollMode="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="打开 EPUB…"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Click="OnOpenClick"/>
+                <Button x:Name="PrevButton"
+                        Content="◀ 上一页"
+                        ToolTipService.ToolTip="上一章（←）"
+                        IsEnabled="False"
+                        Click="OnPrevClick"/>
+                <TextBlock x:Name="PageIndicator"
+                           Text="– / –"
+                           VerticalAlignment="Center"
+                           MinWidth="80"
+                           TextAlignment="Center"
+                           Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
+                <Button x:Name="NextButton"
+                        Content="下一页 ▶"
+                        ToolTipService.ToolTip="下一章（→）"
+                        IsEnabled="False"
+                        Click="OnNextClick"/>
+                <Button x:Name="TocButton"
+                        Content="目录"
+                        ToolTipService.ToolTip="显示 / 隐藏右侧目录面板"
+                        Click="OnTocClick"/>
+                <Button Content="A-"
+                        ToolTipService.ToolTip="减小正文字号"
+                        Padding="12,4"
+                        Click="OnFontMinusClick"/>
+                <Button Content="A+"
+                        ToolTipService.ToolTip="增大正文字号"
+                        Padding="12,4"
+                        Click="OnFontPlusClick"/>
+                <Button x:Name="ThemeButton"
+                        Content="夜间模式"
+                        ToolTipService.ToolTip="切换阅读区夜间 / 日间主题"
+                        Click="OnThemeClick"/>
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- ===== Row 1: 阅读区 + 目录面板 ===== -->
         <Grid Grid.Row="1" ColumnSpacing="12">
@@ -64,14 +74,27 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- WebView2 承载 epub.js 渲染（Source 在 code-behind 指向输出目录 Assets/Web/epub.html） -->
+            <!-- 原生正文渲染区（ScrollViewer 承载 RichTextBlock，纯 C# 解析 EPUB 章节 XHTML） -->
             <Border Grid.Column="0"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="4">
-                <WebView2 x:Name="Web"/>
+                <ScrollViewer x:Name="ReaderContent"
+                              Padding="16"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollMode="Disabled"
+                              VerticalScrollMode="Auto">
+                    <RichTextBlock x:Name="ReaderRichText"
+                                   TextWrapping="Wrap"
+                                   IsTextSelectionEnabled="True">
+                        <Paragraph>
+                            <Run Text="点击「打开 EPUB…」选择本地书籍，或直接把 .epub 文件拖入本页开始阅读。"/>
+                        </Paragraph>
+                    </RichTextBlock>
+                </ScrollViewer>
             </Border>
 
             <!-- 右侧目录面板（默认折叠） -->
@@ -103,7 +126,7 @@
         <!-- ===== Row 2: 状态栏 ===== -->
         <TextBlock Grid.Row="2"
                    x:Name="StatusText"
-                   Text="提示：点击「打开 EPUB…」选择本地书籍，或直接把 .epub 文件拖入本页。epub.js / JSZip 已内置本地加载，完全离线可用。"
+                   Text="提示：点击「打开 EPUB…」选择本地书籍，或直接把 .epub 文件拖入本页。纯 C# 解析，完全离线可用。"
                    Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"
                    TextTrimming="CharacterEllipsis"/>
     </Grid>

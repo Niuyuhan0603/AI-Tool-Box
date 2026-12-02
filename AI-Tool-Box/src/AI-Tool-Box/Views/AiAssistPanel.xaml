@@ -121,11 +121,11 @@
                           IsEditable="True"
                           Text="{x:Bind ViewModel.Model, Mode=TwoWay}"
                           ItemsSource="{x:Bind ViewModel.AvailableModels, Mode=OneWay}"
-                          PlaceholderText="如 llama3.2:1b"
+                          PlaceholderText="选择或输入本地模型名"
                           HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="2" Content="刷新" Click="OnRefreshModelsClick"
                         VerticalAlignment="Bottom" Margin="0,0,0,1"
-                        ToolTipService.ToolTip="从本地 Ollama 重新读取已安装模型"/>
+                        ToolTipService.ToolTip="从本地重新读取已安装模型"/>
             </Grid>
 
             <!-- ===== Row 2: 提示 + Key 状态 + 网页内容选取 ===== -->

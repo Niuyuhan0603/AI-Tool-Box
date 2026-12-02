@@ -1,4 +1,5 @@
 using AI_Tool_Box.Services;
+using AI_Tool_Box.Services.OfficeRoundTrip;
 using AI_Tool_Box.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -12,6 +13,7 @@ namespace AI_Tool_Box.Views;
 public sealed partial class SettingsPage : Page
 {
     private readonly ILogger _logger;
+    private readonly IOfficeRoundTripService? _officeRoundTrip;
     public SettingsViewModel ViewModel { get; }
 
     public SettingsPage()
@@ -21,6 +23,8 @@ public sealed partial class SettingsPage : Page
                   ?? Serilog.Log.Logger;
         ViewModel = App.Services.GetRequiredService<SettingsViewModel>();
         DataContext = ViewModel;
+        _officeRoundTrip = App.Services.GetService(typeof(IOfficeRoundTripService)) as IOfficeRoundTripService;
+        RefreshOfficeBundleStatus();
 
         // 关闭窗口行为：恢复已保存选择（默认缩小至托盘）
         try
@@ -226,6 +230,69 @@ public sealed partial class SettingsPage : Page
         catch (Exception ex)
         {
             _logger.Error(ex, "打开数据目录失败");
+        }
+    }
+
+    // ===== BetterOffice（可插拔 Office ⇄ HTML 转换引擎） =====
+
+    /// <summary>刷新 BetterOffice 只读状态：未安装 / 安装不完整 / 已就绪（版本 x）。</summary>
+    private void RefreshOfficeBundleStatus()
+    {
+        try
+        {
+            if (_officeRoundTrip is null)
+            {
+                OfficeBundleStatusText.Text = "BetterOffice：不可用（服务未注册）";
+                OfficeBundlePathText.Text = string.Empty;
+                OfficeBundleMissingText.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var probe = _officeRoundTrip.Probe();
+            OfficeBundleStatusText.Text = probe.IsAvailable
+                ? $"BetterOffice：已就绪（版本 {probe.Version ?? "未知"}）"
+                : $"BetterOffice：{OfficeStatusLabel(probe.Status)}";
+            OfficeBundlePathText.Text = probe.BundlePath;
+            OfficeBundleMissingText.Text = probe.Message;
+            OfficeBundleMissingText.Visibility = probe.IsAvailable ? Visibility.Collapsed : Visibility.Visible;
+
+            _logger.Information("设置页 BetterOffice 探测：{Status}，目录 {Path}", probe.Status, probe.BundlePath);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "设置页探测 BetterOffice 失败");
+            OfficeBundleStatusText.Text = "BetterOffice：探测失败";
+            OfficeBundleMissingText.Text = ex.Message;
+            OfficeBundleMissingText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private static string OfficeStatusLabel(OfficeRoundTripStatus status) => status switch
+    {
+        OfficeRoundTripStatus.Available => "已就绪",
+        OfficeRoundTripStatus.Incomplete => "安装不完整",
+        _ => "未安装",
+    };
+
+    private void OnRefreshOfficeBundleClick(object sender, RoutedEventArgs e) => RefreshOfficeBundleStatus();
+
+    private void OnOpenOfficeBundleClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = _officeRoundTrip?.Probe().BundlePath;
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{dir}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "打开 BetterOffice 资源目录失败");
         }
     }
 }
