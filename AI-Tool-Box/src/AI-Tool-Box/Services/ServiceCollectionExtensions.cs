@@ -49,6 +49,14 @@ public static class ServiceCollectionExtensions
         // 应用集中配置：各功能线程数 + 通用参数，持久化 app_settings.json（与 FfmpegLocator 共享文件），单例
         services.AddSingleton<IAppSettingsService, AppSettingsService>();
 
+        // 待办任务：定时提醒（可重复延时），持久化 todos.json；提醒窗口由主窗口创建
+        services.AddSingleton<TodoService>(sp =>
+        {
+            var dispatcher = DispatcherQueue.GetForCurrentThread()
+                ?? throw new InvalidOperationException("TodoService 必须在 UI 线程注册（DispatcherQueue 为空）。");
+            return new TodoService(sp.GetRequiredService<ILogger>(), dispatcher);
+        });
+
         // VPN：加密代理节点接入（一键连接 + 流量统计），单例
         // GreenHub 节点为 VMess(WS+TLS)：账号由节点 API 下发，经 v2ray 核心的本地 HTTP 入站转发
         services.AddSingleton<IVpnGhAccountClient, VpnGhAccountClient>();

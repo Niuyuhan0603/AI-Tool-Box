@@ -27,7 +27,8 @@ public sealed partial class Math3DView : UserControl
 
     private sealed class Shape
     {
-        public string Name = string.Empty;
+        // 必须是属性：ComboBox.DisplayMemberPath 依赖 CLR 属性绑定，字段会导致下拉项文字为空。
+        public string Name { get; set; } = string.Empty;
         public bool UsesExpr;
         public Param[] Params = Array.Empty<Param>();
         public Action<Scene3D, IReadOnlyDictionary<string, double>, string> Build = (_, _, _) => { };
@@ -210,7 +211,7 @@ public sealed partial class Math3DView : UserControl
             var line1 = new Grid();
             line1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             line1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var label = new TextBlock { Text = p.Name, FontSize = 12, Foreground = new SolidColorBrush(C(159, 179, 200)), VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = p.Name, FontSize = 12, Foreground = new SolidColorBrush(C(90, 102, 114)), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(label, 0);
             p.ValueBox = new TextBox { Text = Num(p.Value), Width = 70, FontFamily = new FontFamily("Consolas") };
             p.ValueBox.TextChanged += (_, _) => OnValueBoxChanged(p);
@@ -242,7 +243,7 @@ public sealed partial class Math3DView : UserControl
     private StackPanel SmallBox(string tag, string value, Action<double> onChange, out TextBox box)
     {
         var stack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
-        var lbl = new TextBlock { Text = tag, FontSize = 10, Foreground = new SolidColorBrush(C(126, 150, 166)), VerticalAlignment = VerticalAlignment.Center };
+        var lbl = new TextBlock { Text = tag, FontSize = 10, Foreground = new SolidColorBrush(C(107, 118, 128)), VerticalAlignment = VerticalAlignment.Center };
         box = new TextBox { Text = value, Width = 56, FontSize = 11, FontFamily = new FontFamily("Consolas") };
         var b = box;
         b.TextChanged += (_, _) =>

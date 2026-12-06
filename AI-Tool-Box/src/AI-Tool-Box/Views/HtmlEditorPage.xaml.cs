@@ -4193,9 +4193,10 @@ public sealed partial class HtmlEditorPage : Page
     var bh = bar.offsetHeight || 32;
     var vw = window.innerWidth || document.documentElement.clientWidth;
     var vh = window.innerHeight || document.documentElement.clientHeight;
-    var left = Math.min(Math.max(6, rect.left + rect.width / 2 - bw / 2), Math.max(6, vw - bw - 6));
-    var top = rect.top - bh - 8;
-    if (top < 6) top = Math.min(rect.bottom + 10, Math.max(6, vh - bh - 6));
+    var left = Math.Min(Math.Max(6, rect.left + rect.width / 2 - bw / 2), Math.max(6, vw - bw - 6));
+    // 上移 46px：让出对象框顶部的“拖动 / 旋转”手柄区域，否则小图标选中后手柄会被浮动工具条盖住而无法拖动。
+    var top = rect.top - bh - 46;
+    if (top < 6) top = Math.min(rect.bottom + 46, Math.max(6, vh - bh - 6));
     bar.style.left = Math.round(left) + 'px';
     bar.style.top = Math.round(top) + 'px';
   }
@@ -6745,6 +6746,29 @@ public sealed partial class HtmlEditorPage : Page
     return { ok: true, index: idx };
   }
 
+  /* ---------- 一键应用配色方案到全部幻灯片（导出 PPTX 时生效） ---------- */
+  function applyScheme(scheme) {
+    var s = TPL_SCHEMES[scheme] || TPL_SCHEMES.light;
+    var before = paper.innerHTML;
+    var list = slides();
+    var i, j;
+    for (i = 0; i < list.length; i++) {
+      var sec = list[i];
+      // 只改背景色，保留背景图片；文字颜色写入内联样式，导出 PPTX 才能读到。
+      sec.style.backgroundColor = s.bg;
+      sec.style.color = s.ink;
+      var nodes = sec.querySelectorAll('h1,h2,h3,p,li,blockquote,td,th,span,strong,em,div');
+      for (j = 0; j < nodes.length; j++) {
+        var n = nodes[j];
+        if (n.closest && (n.closest('.hv-chart') || n.closest('.js-widget') || n.closest('.html-embed'))) continue;
+        if (!n.style.color) n.style.color = s.ink;
+      }
+    }
+    if (paper.innerHTML !== before) pushUndoState(before);
+    requestSync();
+    return true;
+  }
+
   /* ---------- 形状库 / 图标库（插入到当前页中央，可拖动缩放） ---------- */
   var HV_SHAPES = {
     rect: function (c) { return '<rect x="2" y="2" width="96" height="96" fill="' + c + '"/>'; },
@@ -7158,6 +7182,7 @@ public sealed partial class HtmlEditorPage : Page
     newSlide: newSlide,
     insertSlideData: insertSlideData,
     insertSlideTemplate: insertSlideTemplate,
+    applyScheme: applyScheme,
     insertLibraryShape: insertLibraryShape,
     insertLibraryIcon: insertLibraryIcon,
     setShapeStyle: setShapeStyle,

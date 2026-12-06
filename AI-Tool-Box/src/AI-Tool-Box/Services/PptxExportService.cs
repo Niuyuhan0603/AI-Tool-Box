@@ -207,7 +207,7 @@ public sealed class PptxExportService : IPptxExportService
                 var plain = NormalizeText(node.InnerText);
                 if (plain.Trim().Length > 0)
                 {
-                    AddPlainText(slide, flow, plain.Trim());
+                    AddPlainText(slide, flow, plain.Trim(), node.ParentNode);
                 }
                 continue;
             }
@@ -283,7 +283,7 @@ public sealed class PptxExportService : IPptxExportService
         }
     }
 
-    private void AddPlainText(SlideModel slide, FlowCursor flow, string text)
+    private void AddPlainText(SlideModel slide, FlowCursor flow, string text, HtmlNode? parent = null)
     {
         var box = PlaceBox(null, flow, ContentWidthPx, 0, null);
         var size = 16d;
@@ -295,7 +295,8 @@ public sealed class PptxExportService : IPptxExportService
         {
             Text = text,
             FontSizePx = size,
-            Color = "111418",
+            // 继承父级（如应用配色后的 section/div）的内联颜色，保证深色主题导出仍是浅色文字。
+            Color = (parent is null ? null : GetColor(ParseStyle(parent))) ?? "111418",
         });
         slide.Elements.Add(new ElementModel { Kind = ElementKind.Text, Box = box, Text = block });
     }

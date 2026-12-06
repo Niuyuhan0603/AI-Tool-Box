@@ -39,6 +39,22 @@
                         <RadioButton x:Name="CloseToExitRadio"
                                      Content="直接退出程序"
                                      GroupName="CloseBehavior" Checked="OnCloseBehaviorChecked"/>
+                        <RadioButton x:Name="CloseToPetRadio"
+                                     Content="悬浮球桌宠（隐藏主窗口并显示桌面悬浮球，点击悬浮球恢复）"
+                                     GroupName="CloseBehavior" Checked="OnCloseBehaviorChecked"/>
+                        <ComboBox x:Name="PetTargetBox" Header="点击悬浮球时直接打开" MinWidth="240"
+                                  SelectedIndex="0" SelectedValuePath="Tag"
+                                  SelectionChanged="OnPetTargetChanged"
+                                  ToolTipService.ToolTip="选择点击桌面悬浮球后直接跳转的功能页；选主界面则只恢复窗口">
+                            <ComboBoxItem Content="主界面（不跳转）" Tag=""/>
+                            <ComboBoxItem Content="待办任务" Tag="Todo"/>
+                            <ComboBoxItem Content="科学计算器" Tag="Calculator"/>
+                            <ComboBoxItem Content="HTML 编辑器" Tag="HtmlEditor"/>
+                            <ComboBoxItem Content="网址导航" Tag="Browser"/>
+                            <ComboBoxItem Content="本地 OCR" Tag="OCR"/>
+                            <ComboBoxItem Content="音乐播放器" Tag="MusicPlayer"/>
+                            <ComboBoxItem Content="设置" Tag="Settings"/>
+                        </ComboBox>
                     </StackPanel>
                 </controls:Expander>
 

@@ -26,8 +26,10 @@ public interface IAppSettingsService
     string InferenceDevice { get; set; }
     /// <summary>llama-server.exe 路径；空时从多模态运行时目录与 PATH 定位。</summary>
     string LlamaServerPath { get; set; }
-    /// <summary>关闭窗口行为：tray=缩小至托盘（默认，后台进程不停止），exit=直接退出程序。</summary>
+    /// <summary>关闭窗口行为：tray=缩小至托盘（默认，后台进程不停止），exit=直接退出程序，pet=显示桌面悬浮球。</summary>
     string CloseBehavior { get; set; }
+    /// <summary>点击桌面悬浮球后直接打开的功能侧栏 Tag；空字符串表示仅打开主界面。</summary>
+    string PetTargetTag { get; set; }
     /// <summary>llama-mtmd-cli.exe 路径；空时按「模型目录 → 模型目录\llama-mtmd → 应用目录 Assets\mtmd」自动解析。</summary>
     string MtmdCliPath { get; set; }
     /// <summary>多模态 OCR 视觉模型（*.gguf）路径；空时使用模型目录中扫描到的第一个可用项（按体积降序）。</summary>
@@ -149,11 +151,23 @@ public sealed class AppSettingsService : IAppSettingsService
         set => WriteString("llamaServerPath", value?.Trim());
     }
 
-    /// <summary>关闭窗口行为：默认缩小至托盘（tray）；exit 为直接退出。</summary>
+    /// <summary>关闭窗口行为：默认缩小至托盘（tray）；exit 为直接退出；pet 为显示桌面悬浮球。</summary>
     public string CloseBehavior
     {
         get => ReadString("closeBehavior") ?? "tray";
-        set { WriteString("closeBehavior", value == "exit" ? "exit" : "tray"); Raise(); }
+        set
+        {
+            var normalized = value is "exit" or "pet" ? value : "tray";
+            WriteString("closeBehavior", normalized);
+            Raise();
+        }
+    }
+
+    /// <summary>点击桌面悬浮球后直接打开的功能 Tag；空字符串表示仅打开主界面。</summary>
+    public string PetTargetTag
+    {
+        get => ReadString("petTargetTag") ?? string.Empty;
+        set => WriteString("petTargetTag", value?.Trim());
     }
 
     /// <summary>llama-mtmd-cli.exe 路径；空字符串表示自动解析。</summary>

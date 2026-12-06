@@ -81,6 +81,8 @@
                             <ComboBoxItem Content="演示文稿"/>
                             <ComboBoxItem Content="Word 文档"/>
                         </ComboBox>
+                        <Button Content="新建幻灯片" FontSize="12" Click="OnDeckSlideClick" Tag="content"
+                                ToolTipService.ToolTip="在当前页之后追加一张「标题 + 要点」幻灯片"/>
                         <Button Content="保存" FontSize="12" Click="OnSaveClick"
                                 ToolTipService.ToolTip="保存到项目内当前文档"/>
                         <Button Content="另存为…" FontSize="12" Click="OnSaveAsClick"
@@ -103,10 +105,6 @@
                                     ToolTipService.ToolTip="布局：显示 / 隐藏缩略图与属性面板，或恢复自动最大化">
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem Text="显示缩略图" Click="OnLayoutShowThumbsClick"/>
-                                <MenuFlyoutItem Text="显示属性" Click="OnLayoutShowPropertiesClick"/>
-                                <MenuFlyoutItem Text="全部显示" Click="OnLayoutShowAllClick"/>
-                                <MenuFlyoutSeparator/>
                                 <MenuFlyoutItem Text="还原默认（自动最大化）" Click="OnLayoutResetClick"/>
                             </MenuFlyout>
                         </DropDownButton.Flyout>
@@ -118,9 +116,6 @@
                             Click="OnTogglePptxToolsClick"
                             ToolTipService.ToolTip="打开 / 关闭工具浮层">
                     </Button>
-                    <Button x:Name="ShowPropertiesButton" Content="属性" FontSize="12" Visibility="Collapsed"
-                            Click="OnTogglePropertyPaneClick"
-                            ToolTipService.ToolTip="展开右侧属性面板"/>
                     <Button x:Name="PptxProjectButton" Content="项目" FontSize="12"
                             Click="OnToggleProjectPaneClick"
                             ToolTipService.ToolTip="显示 / 隐藏项目栏（浮层覆盖，含项目类型与文档列表）"/>
@@ -136,7 +131,6 @@
                 <ColumnDefinition x:Name="RailColumn" Width="56"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition x:Name="PropertyColumn" Width="280"/>
             </Grid.ColumnDefinitions>
 
             <!-- 左：竖向图标工具轨（图标 + 竖排文字，可滚动） -->
@@ -286,11 +280,134 @@
                 <WebView2 x:Name="Editor"/>
             </Border>
 
-            <!-- 右侧：属性面板（组合 / 动画） -->
-            <Border x:Name="PropertyPane" Grid.Column="3"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            <!-- 左图标轨对应的浮层面板：覆盖在画布左侧，可滚动 -->
+            <Border x:Name="ToolsPanel" Grid.Column="2" Width="320"
+                    Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                    Canvas.ZIndex="30" Margin="4,0,0,0" Padding="10,8"
                     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8">
+                <Grid RowSpacing="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid x:Name="ToolsHeader" ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ToolGroupTitle" Text="工具面板" FontSize="12" Opacity="0.8"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="PptxToolsCloseButton" Grid.Column="1" Content="关闭"
+                                FontSize="11" Padding="8,2" Click="OnClosePptxToolsClick"
+                                ToolTipService.ToolTip="关闭工具浮层，幻灯片区域恢复全宽"/>
+                    </Grid>
+
+                    <ScrollViewer x:Name="ToolsScroll" Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <StackPanel x:Name="NotesPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="备注" Style="{StaticResource PanelTitleStyle}"/>
+                                <Button Content="插入幻灯片备注" FontSize="12" Click="OnDeckNotesClick"
+                                        ToolTipService.ToolTip="以 HTML 注释写入备注：放映时不显示，源文件中保留"/>
+                                <TextBlock Text="备注写入当前页的 HTML 注释，可在源文件中查看与编辑。"
+                                           Style="{StaticResource PanelHintStyle}"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="LayoutPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="版式 / 幻灯片" Style="{StaticResource PanelTitleStyle}"/>
+                                <ComboBox x:Name="TemplateSchemeBox" Header="配色方案" HorizontalAlignment="Stretch"
+                                          SelectedIndex="0" SelectedValuePath="Tag"
+                                          SelectionChanged="OnTemplateSchemeChanged"
+                                          ToolTipService.ToolTip="选择后立即应用到全部幻灯片，并同步到导出的 PPTX">
+                                    <ComboBoxItem Content="浅色 · 商务蓝" Tag="light"/>
+                                    <ComboBoxItem Content="深色 · 夜间" Tag="dark"/>
+                                    <ComboBoxItem Content="学术 · 墨绿" Tag="academic"/>
+                                    <ComboBoxItem Content="活力 · 橙红" Tag="vivid"/>
+                                </ComboBox>
+                                <TextBlock Text="内置版式（插入到当前页之后）" Style="{StaticResource PanelTitleStyle}"/>
+                                <VariableSizedWrapGrid x:Name="TemplateTools" Orientation="Horizontal"
+                                                       ItemWidth="128" ItemHeight="32">
+                                    <Button Content="封面页" FontSize="12" Margin="2" Tag="cover"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="大标题封面"/>
+                                    <Button Content="目录页" FontSize="12" Margin="2" Tag="toc"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="编号目录"/>
+                                    <Button Content="标题 + 要点" FontSize="12" Margin="2" Tag="bullets"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="标题配项目符号"/>
+                                    <Button Content="两栏对比" FontSize="12" Margin="2" Tag="two"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="左右两栏"/>
+                                    <Button Content="三栏卡片" FontSize="12" Margin="2" Tag="three"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="三张卡片"/>
+                                    <Button Content="图表页" FontSize="12" Margin="2" Tag="chart"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="图表占位 + 结论"/>
+                                    <Button Content="时间线" FontSize="12" Margin="2" Tag="timeline"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="横向时间轴"/>
+                                    <Button Content="引用页" FontSize="12" Margin="2" Tag="quote"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="大号引言"/>
+                                    <Button Content="图文页" FontSize="12" Margin="2" Tag="image"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="左文右图"/>
+                                    <Button Content="结尾页" FontSize="12" Margin="2" Tag="ending"
+                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="感谢 / 联系方式"/>
+                                </VariableSizedWrapGrid>
+                                <TextBlock Text="空白 / 基础页" Style="{StaticResource PanelTitleStyle}"/>
+                                <VariableSizedWrapGrid x:Name="DeckTools" Orientation="Horizontal"
+                                                       ItemWidth="92" ItemHeight="32">
+                                    <Button Content="新建幻灯片" FontSize="12" Margin="2" Click="OnDeckSlideClick"
+                                            Tag="content"
+                                            ToolTipService.ToolTip="追加一张“标题 + 要点”幻灯片"/>
+                                    <Button Content="标题页" FontSize="12" Margin="2" Click="OnDeckSlideClick"
+                                            Tag="title" ToolTipService.ToolTip="追加一张标题页"/>
+                                    <Button Content="两栏页" FontSize="12" Margin="2" Click="OnDeckSlideClick"
+                                            Tag="two" ToolTipService.ToolTip="追加一张两栏对比页"/>
+                                    <Button x:Name="DeleteSlideButton" Content="删除当前页" FontSize="12" Margin="2"
+                                            Foreground="#C42B1C" Click="OnDeleteSlideClick"
+                                            ToolTipService.ToolTip="删除当前页（需确认，不可撤销）"/>
+                                </VariableSizedWrapGrid>
+                                <Button Content="刷新缩略图" FontSize="12" Click="OnRefreshThumbsClick"
+                                        ToolTipService.ToolTip="重新读取幻灯片并生成左侧缩略图"/>
+                                <Button Content="一键美化（统一标题 / 间距 / 网格）" FontSize="12" Click="OnBeautifyClick"
+                                        HorizontalAlignment="Stretch"
+                                        ToolTipService.ToolTip="统一各级标题字号与行距、段落间距，并把绝对定位对象吸附到 8px 网格"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="UploadPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="上传 / 插入" Style="{StaticResource PanelTitleStyle}"/>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Button Content="插入图片" FontSize="12" Click="OnDeckMediaClick" Tag="image"
+                                            ToolTipService.ToolTip="把本地图片以 Base64 内嵌到当前页"/>
+                                    <Button Content="插入视频" FontSize="12" Click="OnDeckMediaClick" Tag="video"
+                                            ToolTipService.ToolTip="插入视频元素到当前页"/>
+                                    <Button Content="插入音频" FontSize="12" Click="OnDeckMediaClick" Tag="audio"
+                                            ToolTipService.ToolTip="插入音频元素到当前页"/>
+                                </StackPanel>
+                                <Button Content="插入 HTML 文件…" FontSize="12" Click="OnInsertHtmlFileClick"
+                                        ToolTipService.ToolTip="选择本机 .html 文件，以 srcdoc 内嵌，随文档保存"/>
+                                <Button Content="插入 JS 演示程序…" FontSize="12" Click="OnInsertJsDemoClick"
+                                        ToolTipService.ToolTip="粒子 / anime.js / p5.js 演示程序"/>
+                                <TextBlock Text="HTML 文件与演示程序以 iframe(srcdoc) 内嵌，导出后仍可独立运行；CDN 预设需联网。"
+                                           Style="{StaticResource PanelHintStyle}"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="MediaPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="素材" Style="{StaticResource PanelTitleStyle}"/>
+                                <Button Content="插入图片" FontSize="12" Click="OnDeckMediaClick" Tag="image"
+                                        ToolTipService.ToolTip="把本地图片以 Base64 内嵌到当前页"/>
+                                <Button Content="插入视频" FontSize="12" Click="OnDeckMediaClick" Tag="video"
+                                        ToolTipService.ToolTip="插入视频元素到当前页"/>
+                                <Button Content="插入音频" FontSize="12" Click="OnDeckMediaClick" Tag="audio"
+                                        ToolTipService.ToolTip="插入音频元素到当前页"/>
+                                <Button Content="插入网页" FontSize="12" Click="OnDeckFrameClick"
+                                        ToolTipService.ToolTip="插入 iframe 网页 / 可交互程序"/>
+                                <TextBlock Text="媒体以 Base64 内嵌，随文档保存；导出演示文稿时统一复制到 .assets。"
+                                           Style="{StaticResource PanelHintStyle}"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="TextPanel" Spacing="8" Visibility="Collapsed">
+            <!-- 对象属性（自右侧属性面板合并，选中对象 / 文字后在此调整） -->
+            <Border x:Name="PropertyPane" Background="Transparent" BorderThickness="0" Padding="0">
                 <Grid RowSpacing="6" Padding="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -310,11 +427,6 @@
                         <ToggleButton x:Name="AnimationTabButton" Grid.Column="1" Content="动画" Tag="animation"
                                       FontSize="12" Padding="10,4" Click="OnPropertyTabClick"
                                       ToolTipService.ToolTip="动画：翻页过渡效果与应用范围"/>
-                        <Button Grid.Column="3" x:Name="CollapsePropertiesButton" Padding="6,2"
-                                Click="OnTogglePropertyPaneClick"
-                                ToolTipService.ToolTip="收起属性面板，让画布占满">
-                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE76C;" FontSize="12"/>
-                        </Button>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
@@ -607,131 +719,6 @@
                 </Grid>
             </Border>
 
-            <!-- 左图标轨对应的浮层面板：覆盖在画布左侧，可滚动 -->
-            <Border x:Name="ToolsPanel" Grid.Column="2" Width="320"
-                    Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                    Canvas.ZIndex="30" Margin="4,0,0,0" Padding="10,8"
-                    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8">
-                <Grid RowSpacing="6">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid x:Name="ToolsHeader" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ToolGroupTitle" Text="工具面板" FontSize="12" Opacity="0.8"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="PptxToolsCloseButton" Grid.Column="1" Content="关闭"
-                                FontSize="11" Padding="8,2" Click="OnClosePptxToolsClick"
-                                ToolTipService.ToolTip="关闭工具浮层，幻灯片区域恢复全宽"/>
-                    </Grid>
-
-                    <ScrollViewer x:Name="ToolsScroll" Grid.Row="1"
-                                  VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <StackPanel x:Name="NotesPanel" Spacing="8" Visibility="Collapsed">
-                                <TextBlock Text="备注" Style="{StaticResource PanelTitleStyle}"/>
-                                <Button Content="插入幻灯片备注" FontSize="12" Click="OnDeckNotesClick"
-                                        ToolTipService.ToolTip="以 HTML 注释写入备注：放映时不显示，源文件中保留"/>
-                                <TextBlock Text="备注写入当前页的 HTML 注释，可在源文件中查看与编辑。"
-                                           Style="{StaticResource PanelHintStyle}"/>
-                            </StackPanel>
-
-                            <StackPanel x:Name="LayoutPanel" Spacing="8" Visibility="Collapsed">
-                                <TextBlock Text="版式 / 幻灯片" Style="{StaticResource PanelTitleStyle}"/>
-                                <ComboBox x:Name="TemplateSchemeBox" Header="配色方案" HorizontalAlignment="Stretch"
-                                          SelectedIndex="0" SelectedValuePath="Tag"
-                                          ToolTipService.ToolTip="内置版式使用的配色">
-                                    <ComboBoxItem Content="浅色 · 商务蓝" Tag="light"/>
-                                    <ComboBoxItem Content="深色 · 夜间" Tag="dark"/>
-                                    <ComboBoxItem Content="学术 · 墨绿" Tag="academic"/>
-                                    <ComboBoxItem Content="活力 · 橙红" Tag="vivid"/>
-                                </ComboBox>
-                                <TextBlock Text="内置版式（插入到当前页之后）" Style="{StaticResource PanelTitleStyle}"/>
-                                <VariableSizedWrapGrid x:Name="TemplateTools" Orientation="Horizontal"
-                                                       ItemWidth="128" ItemHeight="32">
-                                    <Button Content="封面页" FontSize="12" Margin="2" Tag="cover"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="大标题封面"/>
-                                    <Button Content="目录页" FontSize="12" Margin="2" Tag="toc"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="编号目录"/>
-                                    <Button Content="标题 + 要点" FontSize="12" Margin="2" Tag="bullets"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="标题配项目符号"/>
-                                    <Button Content="两栏对比" FontSize="12" Margin="2" Tag="two"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="左右两栏"/>
-                                    <Button Content="三栏卡片" FontSize="12" Margin="2" Tag="three"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="三张卡片"/>
-                                    <Button Content="图表页" FontSize="12" Margin="2" Tag="chart"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="图表占位 + 结论"/>
-                                    <Button Content="时间线" FontSize="12" Margin="2" Tag="timeline"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="横向时间轴"/>
-                                    <Button Content="引用页" FontSize="12" Margin="2" Tag="quote"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="大号引言"/>
-                                    <Button Content="图文页" FontSize="12" Margin="2" Tag="image"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="左文右图"/>
-                                    <Button Content="结尾页" FontSize="12" Margin="2" Tag="ending"
-                                            Click="OnSlideTemplateClick" ToolTipService.ToolTip="感谢 / 联系方式"/>
-                                </VariableSizedWrapGrid>
-                                <TextBlock Text="空白 / 基础页" Style="{StaticResource PanelTitleStyle}"/>
-                                <VariableSizedWrapGrid x:Name="DeckTools" Orientation="Horizontal"
-                                                       ItemWidth="92" ItemHeight="32">
-                                    <Button Content="新建幻灯片" FontSize="12" Margin="2" Click="OnDeckSlideClick"
-                                            Tag="content"
-                                            ToolTipService.ToolTip="追加一张“标题 + 要点”幻灯片"/>
-                                    <Button Content="标题页" FontSize="12" Margin="2" Click="OnDeckSlideClick"
-                                            Tag="title" ToolTipService.ToolTip="追加一张标题页"/>
-                                    <Button Content="两栏页" FontSize="12" Margin="2" Click="OnDeckSlideClick"
-                                            Tag="two" ToolTipService.ToolTip="追加一张两栏对比页"/>
-                                    <Button x:Name="DeleteSlideButton" Content="删除当前页" FontSize="12" Margin="2"
-                                            Foreground="#C42B1C" Click="OnDeleteSlideClick"
-                                            ToolTipService.ToolTip="删除当前页（需确认，不可撤销）"/>
-                                </VariableSizedWrapGrid>
-                                <Button Content="刷新缩略图" FontSize="12" Click="OnRefreshThumbsClick"
-                                        ToolTipService.ToolTip="重新读取幻灯片并生成左侧缩略图"/>
-                                <Button Content="一键美化（统一标题 / 间距 / 网格）" FontSize="12" Click="OnBeautifyClick"
-                                        HorizontalAlignment="Stretch"
-                                        ToolTipService.ToolTip="统一各级标题字号与行距、段落间距，并把绝对定位对象吸附到 8px 网格"/>
-                            </StackPanel>
-
-                            <StackPanel x:Name="UploadPanel" Spacing="8" Visibility="Collapsed">
-                                <TextBlock Text="上传 / 插入" Style="{StaticResource PanelTitleStyle}"/>
-                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <Button Content="插入图片" FontSize="12" Click="OnDeckMediaClick" Tag="image"
-                                            ToolTipService.ToolTip="把本地图片以 Base64 内嵌到当前页"/>
-                                    <Button Content="插入视频" FontSize="12" Click="OnDeckMediaClick" Tag="video"
-                                            ToolTipService.ToolTip="插入视频元素到当前页"/>
-                                    <Button Content="插入音频" FontSize="12" Click="OnDeckMediaClick" Tag="audio"
-                                            ToolTipService.ToolTip="插入音频元素到当前页"/>
-                                </StackPanel>
-                                <Button Content="插入 HTML 文件…" FontSize="12" Click="OnInsertHtmlFileClick"
-                                        ToolTipService.ToolTip="选择本机 .html 文件，以 srcdoc 内嵌，随文档保存"/>
-                                <Button Content="插入 JS 演示程序…" FontSize="12" Click="OnInsertJsDemoClick"
-                                        ToolTipService.ToolTip="粒子 / anime.js / p5.js 演示程序"/>
-                                <TextBlock Text="HTML 文件与演示程序以 iframe(srcdoc) 内嵌，导出后仍可独立运行；CDN 预设需联网。"
-                                           Style="{StaticResource PanelHintStyle}"/>
-                            </StackPanel>
-
-                            <StackPanel x:Name="MediaPanel" Spacing="8" Visibility="Collapsed">
-                                <TextBlock Text="素材" Style="{StaticResource PanelTitleStyle}"/>
-                                <Button Content="插入图片" FontSize="12" Click="OnDeckMediaClick" Tag="image"
-                                        ToolTipService.ToolTip="把本地图片以 Base64 内嵌到当前页"/>
-                                <Button Content="插入视频" FontSize="12" Click="OnDeckMediaClick" Tag="video"
-                                        ToolTipService.ToolTip="插入视频元素到当前页"/>
-                                <Button Content="插入音频" FontSize="12" Click="OnDeckMediaClick" Tag="audio"
-                                        ToolTipService.ToolTip="插入音频元素到当前页"/>
-                                <Button Content="插入网页" FontSize="12" Click="OnDeckFrameClick"
-                                        ToolTipService.ToolTip="插入 iframe 网页 / 可交互程序"/>
-                                <TextBlock Text="媒体以 Base64 内嵌，随文档保存；导出演示文稿时统一复制到 .assets。"
-                                           Style="{StaticResource PanelHintStyle}"/>
-                            </StackPanel>
-
-                            <StackPanel x:Name="TextPanel" Spacing="8" Visibility="Collapsed">
                                 <TextBlock Text="文本 / 段落" Style="{StaticResource PanelTitleStyle}"/>
                                 <VariableSizedWrapGrid x:Name="DocTools" Orientation="Horizontal"
                                                        ItemWidth="90" ItemHeight="32">
@@ -770,7 +757,7 @@
                                     <Button Content="交互组件" FontSize="12" Margin="2" Click="OnInsertWidgetClick"
                                             ToolTipService.ToolTip="插入 Chart.js / anime.js 等 CDN 脚本组件；导出的 HTML 单独打开可运行"/>
                                 </VariableSizedWrapGrid>
-                                <TextBlock Text="演示文稿的文字字体 / 字号 / 颜色在右侧属性面板中调整。"
+                                <TextBlock Text="演示文稿的文字字体 / 字号 / 颜色在上方对象属性中调整。"
                                            Style="{StaticResource PanelHintStyle}"/>
                             </StackPanel>
 

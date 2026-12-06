@@ -97,6 +97,12 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <NavigationViewItem Tag="Todo" Content="待办任务">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Clock"/>
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
                 <NavigationViewItem Tag="Physics" Content="物理模拟器">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9CA;"/>

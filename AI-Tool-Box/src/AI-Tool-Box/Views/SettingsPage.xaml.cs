@@ -31,7 +31,14 @@ public sealed partial class SettingsPage : Page
         {
             if (App.Services.GetService(typeof(IAppSettingsService)) is IAppSettingsService appSettings)
             {
-                (appSettings.CloseBehavior == "exit" ? CloseToExitRadio : CloseToTrayRadio).IsChecked = true;
+                var behavior = appSettings.CloseBehavior;
+                if (behavior == "exit") CloseToExitRadio.IsChecked = true;
+                else if (behavior == "pet") CloseToPetRadio.IsChecked = true;
+                else CloseToTrayRadio.IsChecked = true;
+
+                var target = appSettings.PetTargetTag;
+                PetTargetBox.SelectedValue = string.IsNullOrEmpty(target) ? string.Empty : target;
+                if (PetTargetBox.SelectedIndex < 0) PetTargetBox.SelectedIndex = 0;
             }
         }
         catch (Exception ex)
@@ -40,19 +47,37 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    /// <summary>关闭窗口行为变更：缩小至托盘 / 直接退出（持久化到 app_settings.json）。</summary>
+    /// <summary>关闭窗口行为变更：缩小至托盘 / 直接退出 / 悬浮球桌宠（持久化到 app_settings.json）。</summary>
     private void OnCloseBehaviorChecked(object sender, RoutedEventArgs e)
     {
         try
         {
             if (App.Services.GetService(typeof(IAppSettingsService)) is IAppSettingsService appSettings)
             {
-                appSettings.CloseBehavior = ReferenceEquals(sender, CloseToExitRadio) ? "exit" : "tray";
+                appSettings.CloseBehavior = ReferenceEquals(sender, CloseToExitRadio) ? "exit"
+                    : ReferenceEquals(sender, CloseToPetRadio) ? "pet"
+                    : "tray";
             }
         }
         catch (Exception ex)
         {
             _logger.Warning(ex, "保存关闭窗口行为失败");
+        }
+    }
+
+    /// <summary>点击悬浮球直接打开的功能页。</summary>
+    private void OnPetTargetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        try
+        {
+            if (App.Services.GetService(typeof(IAppSettingsService)) is IAppSettingsService appSettings)
+            {
+                appSettings.PetTargetTag = PetTargetBox.SelectedValue as string ?? string.Empty;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "保存悬浮球快捷功能失败");
         }
     }
 

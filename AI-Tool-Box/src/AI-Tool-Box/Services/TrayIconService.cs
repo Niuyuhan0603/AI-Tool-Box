@@ -163,16 +163,28 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
-    /// <summary>关闭窗口拦截：设置为"缩小至托盘"时取消关闭并隐藏窗口（后台进程不停止）。</summary>
+    /// <summary>关闭窗口拦截：按设置缩小至托盘 / 显示桌面悬浮球 / 直接退出。</summary>
     private void OnWindowClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
     {
         if (_forceExit)
         {
             return; // 托盘菜单"退出"路径：放行正常关闭
         }
-        if (_settings.CloseBehavior != "exit")
+
+        var behavior = _settings.CloseBehavior;
+        if (behavior == "exit")
         {
-            args.Cancel = true;
+            return;
+        }
+
+        args.Cancel = true;
+        if (behavior == "pet" && _mainWindow is MainWindow mainWindow)
+        {
+            mainWindow.HideToDesktopPet();
+            _logger.Information("已隐藏主窗口并显示桌面悬浮球（点击悬浮球可恢复）");
+        }
+        else
+        {
             sender.Hide();
             _logger.Information("已缩小至托盘（后台进程保持运行，双击托盘图标可恢复）");
         }

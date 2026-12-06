@@ -5,23 +5,33 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:sim="using:AI_Tool_Box.Controls.Sim3D">
 
+    <UserControl.Resources>
+        <!-- 弹层条目显式深字：避免浅色弹层 + 深字/浅字主题混用导致文字不可见 -->
+        <Style x:Key="PanelComboItemStyle" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#22303C"/>
+        </Style>
+    </UserControl.Resources>
+
     <Grid x:Name="Root" SizeChanged="OnRootSizeChanged">
         <sim:Sim3DView x:Name="View"/>
 
-        <!-- 浮动参数面板（叠加在 3D 视图之上，3D 仍占满整个容器；面板过高时可滚动） -->
+        <!-- 浮动参数面板（浅色，与其它模块统一）。RequestedTheme=Light 保证下拉弹层同样是浅色，
+             否则深色弹层 + 深色文字会导致“看不到文字”。 -->
         <Border x:Name="Panel" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
-                Width="330" CornerRadius="8" Background="#E60E1620" BorderBrush="#22323F"
-                BorderThickness="1" Padding="10">
+                Width="330" CornerRadius="8" Background="#F5F7FA" BorderBrush="#D5DCE3"
+                BorderThickness="1" Padding="10" RequestedTheme="Light">
             <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled"
                           HorizontalScrollMode="Disabled" MaxHeight="9999">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="立体几何 / 3D 参数" FontWeight="SemiBold" Foreground="#DCEEF7"/>
+                    <TextBlock Text="立体几何 / 3D 参数" FontWeight="SemiBold" Foreground="#22303C"/>
 
                     <ComboBox x:Name="ShapeCombo" HorizontalAlignment="Stretch"
+                              Foreground="#22303C"
+                              ItemContainerStyle="{StaticResource PanelComboItemStyle}"
                               SelectionChanged="OnShapeChanged"/>
 
                     <StackPanel x:Name="ExprHost" Spacing="4" Visibility="Collapsed">
-                        <TextBlock Text="z = f(x, y)" FontSize="12" Foreground="#9FB3C8"/>
+                        <TextBlock Text="z = f(x, y)" FontSize="12" Foreground="#5A6672"/>
                         <TextBox x:Name="ExprBox" FontFamily="Consolas" Text="sin(x)*cos(y)"
                                  TextChanged="OnExprChanged"
                                  PlaceholderText="如：sin(x)*cos(y) / x^2-y^2 / exp(-(x^2+y^2)/4)"/>
@@ -29,20 +39,22 @@
 
                     <StackPanel x:Name="ParamHost" Spacing="6"/>
 
-                    <Border Background="#0B131A" CornerRadius="6" Padding="8,6">
+                    <Border Background="#EDF1F5" CornerRadius="6" Padding="8,6">
                         <StackPanel Spacing="6">
-                            <TextBlock Text="参数动画（与滑块同步）" FontSize="12" Foreground="#9FB3C8"/>
-                            <ComboBox x:Name="AnimCombo" HorizontalAlignment="Stretch"/>
+                            <TextBlock Text="参数动画（与滑块同步）" FontSize="12" Foreground="#5A6672"/>
+                            <ComboBox x:Name="AnimCombo" HorizontalAlignment="Stretch"
+                                      Foreground="#22303C"
+                                      ItemContainerStyle="{StaticResource PanelComboItemStyle}"/>
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <ToggleButton x:Name="PlayToggle" Content="▶ 播放" Click="OnPlayToggle"/>
-                                <TextBlock Text="速度" VerticalAlignment="Center" Foreground="#9FB3C8" FontSize="12"/>
+                                <TextBlock Text="速度" VerticalAlignment="Center" Foreground="#5A6672" FontSize="12"/>
                                 <Slider x:Name="SpeedSlider" Width="120" Minimum="0.1" Maximum="3"
                                         Value="1" StepFrequency="0.1"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <TextBlock x:Name="InfoText" FontSize="11" Foreground="#7E96A6" TextWrapping="Wrap"
+                    <TextBlock x:Name="InfoText" FontSize="11" Foreground="#6B7680" TextWrapping="Wrap"
                                Text="拖动=旋转 · 右键=平移 · 滚轮=缩放 · WASD=移动 · 空格/Shift=升降 · 方向键=转视角"/>
                 </StackPanel>
             </ScrollViewer>

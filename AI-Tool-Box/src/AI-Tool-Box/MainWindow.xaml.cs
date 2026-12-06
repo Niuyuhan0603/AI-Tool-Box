@@ -23,6 +23,8 @@ public sealed partial class MainWindow : Window,
     private Border? _currentWebShellSlot;
     /// <summary>系统托盘服务（缩小至托盘，关闭拦截 + 托盘菜单）。</summary>
     private TrayIconService? _tray;
+    /// <summary>桌面悬浮球桌宠窗口（关闭行为为“悬浮球”时显示，懒创建）。</summary>
+    private DesktopPetWindow? _petWindow;
 
     /// <summary>初始化主窗口。</summary>
     public MainWindow()
@@ -91,6 +93,24 @@ public sealed partial class MainWindow : Window,
             _logger.Warning(ex, "托盘服务启动失败");
         }
 
+        // 待办任务：启动 10 秒轮询调度，到点在本窗口创建右下角独立提醒窗口
+        try
+        {
+            var todo = App.Services.GetRequiredService<TodoService>();
+            todo.ReminderDue += OnTodoReminderDue;
+            todo.Start();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "待办任务调度启动失败");
+        }
+
+        // 诊断用：设置 AITB_PET_TEST=1 启动时直接隐藏主窗口并显示桌宠，便于截图排查布局。
+        if (Environment.GetEnvironmentVariable("AITB_PET_TEST") == "1")
+        {
+            DispatcherQueue.TryEnqueue(() => HideToDesktopPet());
+        }
+
         // 应用退出时终止内嵌外部程序（JiYuTrainer / MusicPlayer2），并统一关闭所有 WebView2，
         // 防止窗口随父销毁后进程（含 msedgewebview2 子进程）继续滞留。
         this.Closed += (_, _) =>
@@ -124,6 +144,75 @@ public sealed partial class MainWindow : Window,
         }
 
         _ = PlaySplashAsync();
+    }
+
+    // ==================== 待办提醒 / 桌面悬浮球 ====================
+
+    /// <summary>待办到点：创建右下角独立提醒窗口（置顶，可稍后提醒）。</summary>
+    private void OnTodoReminderDue(object? sender, TodoItem item)
+    {
+        try
+        {
+            var todo = App.Services.GetRequiredService<TodoService>();
+            var window = new TodoReminderWindow(todo, item);
+            window.Activate();
+            _logger.Information("待办提醒已弹出：{Title}", item.Title);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "弹出待办提醒失败");
+        }
+    }
+
+    /// <summary>关闭主窗口时按设置显示桌面悬浮球（窗口隐藏，后台任务继续运行）。</summary>
+    internal void HideToDesktopPet()
+    {
+        try { AppWindow.Hide(); } catch { }
+        ShowDesktopPet();
+    }
+
+    /// <summary>显示 / 唤起桌面悬浮球。</summary>
+    internal void ShowDesktopPet()
+    {
+        try
+        {
+            if (_petWindow is null)
+            {
+                var settings = App.Services.GetRequiredService<IAppSettingsService>();
+                _petWindow = new DesktopPetWindow(settings, OpenFromPet);
+                _petWindow.Closed += (_, _) => _petWindow = null;
+            }
+            _petWindow.AppWindow.Show();
+            _petWindow.Activate();
+            _logger.Information("桌面悬浮球已显示");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "显示桌面悬浮球失败");
+        }
+    }
+
+    /// <summary>点击桌面悬浮球：恢复主界面，并按设置直接打开指定功能（tag 为空仅打开主界面）。</summary>
+    internal void OpenFromPet(string? tag)
+    {
+        try
+        {
+            AppWindow.Show();
+            Activate();
+            if (_petWindow is not null)
+            {
+                try { _petWindow.AppWindow.Hide(); } catch { }
+            }
+            if (!string.IsNullOrWhiteSpace(tag))
+            {
+                SelectNavTag(tag);
+            }
+            _logger.Information("桌面悬浮球：已打开主界面（目标 {Tag}）", tag ?? "主界面");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "从桌面悬浮球打开主界面失败");
+        }
     }
 
     // ==================== 退出清理 ====================
@@ -524,6 +613,7 @@ public sealed partial class MainWindow : Window,
                         "MindMap" => NavigateWithLog<MindMapPage>("思维导图（MindMapPage：Markdown → SVG/PNG/HTML/MD）"),
                         "HtmlEditor" => NavigateWithLog<HtmlEditorPage>("HTML 编辑器（HtmlEditorPage：富文本 + AI + 多格式导出）"),
                         "Calculator" => NavigateWithLog<CalculatorPage>("科学计算器（CalculatorPage：表达式 + 函数绘图）"),
+                        "Todo" => NavigateWithLog<TodoPage>("待办任务（TodoPage：定时提醒 / 重复延时 / 右下角弹窗）"),
                         "Physics" => NavigateWithLog<PhysicsSimPage>("物理模拟器（PhysicsSimPage：可搭场景 + AI 生成）"),
                         "Genetics" => NavigateWithLog<GeneticsPage>("生物遗传模拟器（GeneticsPage：杂交 / 哈代-温伯格）"),
                         "WrongBook" => NavigateWithLog<WrongBookPage>("错题本（WrongBookPage：本地题库 + AI 出题）"),

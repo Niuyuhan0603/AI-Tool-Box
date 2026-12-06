@@ -38,9 +38,8 @@ public sealed partial class HtmlEditorPage
     private string? _pptxColorTarget = "bg";
     private string? _pendingBgImage;
 
-    // 三栏布局：左图标轨 / 画布 / 右属性面板 + 左侧工具浮层
+    // 三栏布局：左图标轨 / 画布 + 左侧工具浮层（对象属性已合并到「文本」工具面板）
     private const double PptxToolsWidth = 320;
-    private const double PropertyPaneWidth = 280;
     private const double AutoCollapseWidth = 1000;
     private const double RailWidth = 56;
     private const double RailCompactWidth = 40;
@@ -52,16 +51,12 @@ public sealed partial class HtmlEditorPage
     private const double ZoomMax = 200;
     private bool _pptxToolsOpen;
     private bool _projectPaneOpen;
-    private bool _propertyCollapsed;
-    private bool _propertyAutoCollapsed;
     private bool _thumbPaneHidden;
     private bool _railHoverExpanded;
     private string _activeTool = string.Empty;
 
     // 沉浸模式：进入前的面板显隐与缩放模式
     private bool _immersive;
-    private bool _immersivePrevPropertyCollapsed;
-    private bool _immersivePrevPropertyAuto;
     private bool _immersivePrevThumbHidden;
     private bool _immersivePrevToolsOpen;
     private bool _immersivePrevProjectPaneOpen;
@@ -166,10 +161,6 @@ public sealed partial class HtmlEditorPage
             }
             _thumbPaneHidden = false;
             UpdateSlideThumbVisibility();
-            if (_propertyCollapsed && _propertyAutoCollapsed)
-            {
-                SetPropertyCollapsed(false, auto: false);
-            }
             // 离开演示文稿类型时撤掉 16:9 编辑视图样式；xlsx 保留网格画布自己的尺寸与滚动。
             _ = DisablePptxEditChromeAsync(resetPaper: !isSheet);
             ClosePptxTools(immediate: true);
@@ -249,25 +240,13 @@ public sealed partial class HtmlEditorPage
 
     private void OnPptxRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var width = RootGrid.ActualWidth;
-        if (width > 0 && width < AutoCollapseWidth && !_propertyCollapsed && !_immersive)
-        {
-            SetPropertyCollapsed(true, auto: true);
-        }
-        else if (width >= AutoCollapseWidth && _kind != HtmlProjectKind.Presentation
-                 && _propertyCollapsed && _propertyAutoCollapsed && !_immersive)
-        {
-            // 非演示文稿保留上一轮“窄窗口自动收起、放宽后自动展开”的行为
-            SetPropertyCollapsed(false, auto: true);
-        }
-
         UpdateRailWidth();
         ApplyPptxToolsResponsive();
         RequestRefit();
     }
 
     /// <summary>
-    /// 演示文稿默认布局：收起右侧属性面板与缩略图轨，只留图标轨，
+    /// 演示文稿默认布局：收起缩略图轨，只留图标轨，
     /// 让画布拿到最大可用宽高（缩放由 RequestRefit 按可用区域重算）。
     /// </summary>
     private void AutoMaximizePptxLayout()
@@ -277,7 +256,6 @@ public sealed partial class HtmlEditorPage
         ClosePptxTools(immediate: true);
         _thumbPaneHidden = RootGrid.ActualWidth > 0 && RootGrid.ActualWidth < NarrowRailThreshold;
         UpdateSlideThumbVisibility();
-        SetPropertyCollapsed(true, auto: true);
         UpdateRailWidth();
         RequestRefit();
     }
@@ -325,25 +303,6 @@ public sealed partial class HtmlEditorPage
 
     // ==================== 布局下拉 ====================
 
-    private void OnLayoutShowThumbsClick(object sender, RoutedEventArgs e)
-    {
-        _thumbPaneHidden = false;
-        UpdateSlideThumbVisibility();
-        _ = EnsurePptxThumbsAsync();
-        RequestRefit();
-    }
-
-    private void OnLayoutShowPropertiesClick(object sender, RoutedEventArgs e)
-        => SetPropertyCollapsed(false, auto: false);
-
-    private void OnLayoutShowAllClick(object sender, RoutedEventArgs e)
-    {
-        _thumbPaneHidden = false;
-        UpdateSlideThumbVisibility();
-        _ = EnsurePptxThumbsAsync();
-        SetPropertyCollapsed(false, auto: false);
-    }
-
     private void OnLayoutResetClick(object sender, RoutedEventArgs e) => AutoMaximizePptxLayout();
 
     // ==================== 沉浸模式 ====================
@@ -385,8 +344,6 @@ public sealed partial class HtmlEditorPage
         _immersive = true;
 
         // 记录进入前的面板显隐与缩放模式，退出时恢复
-        _immersivePrevPropertyCollapsed = _propertyCollapsed;
-        _immersivePrevPropertyAuto = _propertyAutoCollapsed;
         _immersivePrevThumbHidden = _thumbPaneHidden;
         _immersivePrevToolsOpen = _pptxToolsOpen;
         _immersivePrevTool = _activeTool;
@@ -401,7 +358,6 @@ public sealed partial class HtmlEditorPage
             ProjectPane.Visibility = Visibility.Collapsed;
             PptxProjectButton.Content = "项目";
         }
-        SetPropertyCollapsed(true, auto: false);
         _thumbPaneHidden = true;
         UpdateSlideThumbVisibility();
         ToolRail.Visibility = Visibility.Collapsed;
@@ -436,7 +392,6 @@ public sealed partial class HtmlEditorPage
 
         _thumbPaneHidden = _immersivePrevThumbHidden;
         UpdateSlideThumbVisibility();
-        SetPropertyCollapsed(_immersivePrevPropertyCollapsed, auto: _immersivePrevPropertyAuto);
         _railHoverExpanded = false;
         UpdateRailWidth();
 
@@ -646,7 +601,7 @@ public sealed partial class HtmlEditorPage
 
     private static Visibility Vis(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
-    // ==================== 右侧属性面板 ====================
+    // ==================== 对象属性（已合并进左侧「文本」工具面板） ====================
 
     private void OnPropertyTabClick(object sender, RoutedEventArgs e)
     {
@@ -656,19 +611,6 @@ public sealed partial class HtmlEditorPage
         AnimationTabPanel.Visibility = Vis(!combine);
         CombineTabButton.IsChecked = combine;
         AnimationTabButton.IsChecked = !combine;
-        RequestRefit();
-    }
-
-    private void OnTogglePropertyPaneClick(object sender, RoutedEventArgs e)
-        => SetPropertyCollapsed(!_propertyCollapsed, auto: false);
-
-    private void SetPropertyCollapsed(bool collapsed, bool auto)
-    {
-        _propertyCollapsed = collapsed;
-        _propertyAutoCollapsed = collapsed && auto;
-        PropertyColumn.Width = collapsed ? new GridLength(0) : new GridLength(PropertyPaneWidth);
-        PropertyPane.Visibility = Vis(!collapsed);
-        ShowPropertiesButton.Visibility = Vis(collapsed);
         RequestRefit();
     }
 
@@ -2672,7 +2614,9 @@ function draw(){background(10,15,20);noStroke();fill(0,200,224);var t=millis()/9
 
     private void OnOpsFabPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var point = e.GetCurrentPoint(OpsFab);
+        // 关键：用不会随拖动移动的父画布作为坐标参考。若以 OpsFab 自身为参考，
+        // 移动悬浮球会同时改变指针相对坐标，形成反馈回路（表现为颤抖、跟随滞后）。
+        var point = e.GetCurrentPoint(OpsOverlayCanvas);
         if (!point.Properties.IsLeftButtonPressed) return;
         _opsFabDragging = true;
         _opsFabMoved = false;
@@ -2688,7 +2632,7 @@ function draw(){background(10,15,20);noStroke();fill(0,200,224);var t=millis()/9
     private void OnOpsFabPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_opsFabDragging || e.Pointer.PointerId != _opsFabPointer) return;
-        var p = e.GetCurrentPoint(OpsFab).Position;
+        var p = e.GetCurrentPoint(OpsOverlayCanvas).Position;
         var dx = p.X - _opsFabStartPoint.X;
         var dy = p.Y - _opsFabStartPoint.Y;
         if (!_opsFabMoved && (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)) _opsFabMoved = true;
@@ -2829,6 +2773,23 @@ function draw(){background(10,15,20);noStroke();fill(0,200,224);var t=millis()/9
         {
             _logger.Warning(ex, "插入版式模板失败");
             StatusText.Text = $"插入版式失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>配色方案变更：立即应用到底稿全部幻灯片（背景 + 文字颜色），导出 PPTX 同步生效。</summary>
+    private async void OnTemplateSchemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_webReady || !_helperReady || Editor.CoreWebView2 is null) return;
+        var scheme = (TemplateSchemeBox.SelectedValue as string) ?? "light";
+        try
+        {
+            await RunScriptAsync($"window.__hv && window.__hv.applyScheme({JsonSerializer.Serialize(scheme)})");
+            StatusText.Text = "配色方案已应用到全部幻灯片，导出的 PPTX 同步生效。";
+            _ = RefreshSlideThumbsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "应用配色方案失败");
         }
     }
 
