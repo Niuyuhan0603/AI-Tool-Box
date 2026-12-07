@@ -638,10 +638,17 @@ public sealed partial class WrongBookPage : Page
         if (_htmlWebReady && HtmlWeb.CoreWebView2 is not null) return;
         WebView2Lifecycle.Register(HtmlWeb);
         await HtmlWeb.EnsureCoreWebView2Async(await WebShell.GetSharedEnvironmentAsync());
-        if (!_htmlWebReady)
+        // EnsureCoreWebView2Async 返回不保证 CoreWebView2 已就绪：取一次本地引用并判空，避免解引用空引用。
+        var core = HtmlWeb.CoreWebView2;
+        if (!_htmlWebReady && core is not null)
         {
-            HtmlWeb.CoreWebView2.NavigationCompleted += OnHtmlNavigationCompleted;
+            core.NavigationCompleted += OnHtmlNavigationCompleted;
             _htmlWebReady = true;
+        }
+        else if (!_htmlWebReady)
+        {
+            // 环境已就绪但控件还没建好 CoreWebView2：下次调用继续尝试挂接，而不是静默跳过。
+            _logger.Warning("错题本 PDF 导出：CoreWebView2 尚未就绪，导航完成回调未挂接");
         }
     }
 

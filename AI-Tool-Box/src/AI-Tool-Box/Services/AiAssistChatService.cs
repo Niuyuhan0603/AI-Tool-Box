@@ -230,7 +230,7 @@ public sealed class MissingApiKeyException : Exception
 
     /// <summary>构造未填写 Key 异常。</summary>
     public MissingApiKeyException(string providerName)
-        : base($"“{providerName}”尚未填写 API-Key，请在 设置 → 右侧栏AI辅助 中填写后重试。")
+        : base($"“{providerName}”尚未填写 API-Key，请在 设置 → 默认 AI 中填写后重试。")
     {
         ProviderName = providerName;
     }

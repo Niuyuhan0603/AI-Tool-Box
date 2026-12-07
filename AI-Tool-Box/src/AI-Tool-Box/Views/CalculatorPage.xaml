@@ -368,7 +368,7 @@
         </Grid>
 
         <TextBlock x:Name="StatusText" Grid.Row="2" FontSize="12" Opacity="0.85" TextWrapping="Wrap"
-                   Text="提示：LaTeX 与普通写法都支持（\frac{1}{2} = 1/2，x^{2} = x^2）。AI 解析题目需先在「设置 → 右侧栏AI辅助」配置提供商与 API-Key。"/>
+                   Text="提示：LaTeX 与普通写法都支持（\frac{1}{2} = 1/2，x^{2} = x^2）。AI 解析题目需先在「设置 → 默认 AI」配置提供商与 API-Key。"/>
 
         <!-- 3D 模式：立体几何 / 参数曲面（占满内容区，2D 内容与状态栏自动回缩） -->
         <sim:Math3DView x:Name="Math3D" Grid.Row="1" Visibility="Collapsed"/>

@@ -80,7 +80,7 @@
                                   DisplayMemberPath="DisplayName"
                                   ToolTipService.ToolTip="{x:Bind AiPicker.StatusText, Mode=OneWay}"/>
                         <ComboBox Grid.Column="1" x:Name="ModelBox" Header="模型" IsEditable="True"
-                                  PlaceholderText="选择或输入模型，如 deepseek-chat / deepseek-reasoner"
+                                  PlaceholderText="选择或输入模型，如 deepseek-flash / deepseek-v4-pro"
                                   ItemsSource="{x:Bind AiPicker.Models, Mode=OneWay}"
                                   Text="{x:Bind AiPicker.SelectedModel, Mode=TwoWay}"/>
                     </Grid>

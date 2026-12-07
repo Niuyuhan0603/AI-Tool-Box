@@ -176,7 +176,7 @@ public sealed partial class AiAssistPanel : UserControl
             var dlg = new ContentDialog
             {
                 Title = "缺少 API-Key",
-                Content = $"“{profile.DisplayName}”尚未填写 API-Key。\n请在 设置 → 右侧栏AI辅助 中填写后再发起请求。",
+                Content = $"“{profile.DisplayName}”尚未填写 API-Key。\n请在 设置 → 默认 AI 中填写后再发起请求。",
                 PrimaryButtonText = "前往设置",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Primary,

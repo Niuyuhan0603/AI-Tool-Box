@@ -76,6 +76,8 @@
     </Content>
     <!-- WebView2 离线功能页（EPUB 阅读器 / 欢迎页 / 编辑器等；PDF 工具已迁移到纯 C# + lit.exe） -->
     <Content Include="Assets\Web\**\*" CopyToOutputDirectory="PreserveNewest"/>
+    <!-- 图标字体：FluentSystemIcons Regular / Filled（MIT） -->
+    <Content Include="Assets\Fonts\**\*" CopyToOutputDirectory="PreserveNewest"/>
     <!-- BetterOffice 桥接页（可插拔 WASM 包；index.html 随应用分发，betteroffice.js 由用户放入） -->
     <Content Include="Assets\betteroffice\**\*" CopyToOutputDirectory="PreserveNewest"/>
     <!-- VPN 节点配置（可替换此文件更新节点，VpnCatalog 运行时解析） -->

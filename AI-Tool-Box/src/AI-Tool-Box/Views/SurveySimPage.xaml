@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="AI_Tool_Box.Views.SurveySimPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:AI_Tool_Box.Services"
+    xmlns:local="using:AI_Tool_Box.Views">
+
+    <Grid Padding="20" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="14" MaxWidth="920" HorizontalAlignment="Stretch">
+
+                <StackPanel Spacing="2">
+                    <TextBlock Text="问卷自动化答卷" Style="{StaticResource TitleTextBlockStyle}"/>
+                    <TextBlock Text="导入问卷星公开链接，解析题目；按权重在本机生成答卷，可多线程并发提交到问卷星。"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <!-- 隐私说明 -->
+                <Border Padding="12" CornerRadius="8"
+                        Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                        BorderBrush="{ThemeResource SystemFillColorAttentionBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="隐私与边界" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            · 导入链接会读取公开问卷页面，不登录；第 4 步可把生成的答卷提交到问卷星，支持多线程与虚拟 IP 出口。&#x0a;
+                            · “本地均匀权重”完全离线；选择“AI 生成权重”时，题目、选项与预填 Prompt 会发送到“设置 → 默认 AI”中选中的模型。&#x0a;
+                            · 答卷与导出文件仅保存在本机；如需完全离线又想用 AI，请在设置中选择本地 AI 推理（Ollama / llama.cpp）。
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <!-- 1. 导入 -->
+                <Border Padding="14" CornerRadius="10"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="1. 导入问卷" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="UrlBox" Header="问卷星公开链接"
+                                     PlaceholderText="https://www.wjx.cn/vm/xxxx.aspx"
+                                     IsSpellCheckEnabled="False"/>
+                            <Button x:Name="ImportButton" Grid.Column="1" Content="导入问卷"
+                                    VerticalAlignment="Bottom" Click="OnImportClick"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ProgressRing x:Name="ImportProgress" Width="16" Height="16"
+                                          IsActive="False" Visibility="Collapsed"/>
+                            <TextBlock x:Name="StatusText" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="SurveyTitleText" TextWrapping="Wrap"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <ListView x:Name="QuestionList" MaxHeight="220" SelectionMode="None"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="services:SurveyQuestion">
+                                    <Grid ColumnSpacing="10" Padding="0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap"
+                                                       Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                            <TextBlock Text="{x:Bind OptionsPreview}" TextWrapping="Wrap"
+                                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind TypeLabel}"
+                                                   VerticalAlignment="Top"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. 预填 Prompt 与权重 -->
+                <Border Padding="14" CornerRadius="10"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="2. 生成答案权重" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <ComboBox x:Name="AiModeBox" Header="权重生成方式" SelectedIndex="0"
+                                  SelectionChanged="OnAiModeChanged">
+                            <ComboBoxItem Content="本地均匀权重（完全离线）" Tag="uniform"/>
+                            <ComboBoxItem Content="AI 生成权重（使用设置中选中的模型）" Tag="ai"/>
+                        </ComboBox>
+                        <TextBlock x:Name="AiModeHintText" TextWrapping="Wrap"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="PersonaBox" Header="预填 Prompt（可直接修改）"
+                                 AcceptsReturn="True" TextWrapping="Wrap" Height="96"
+                                 PlaceholderText="描述目标人群与填写倾向；已预填一段模板，可自行修改或清空。"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="GenerateWeightsButton" Content="生成权重"
+                                    Click="OnGenerateWeightsClick"/>
+                            <Button x:Name="CancelWeightsButton" Content="取消"
+                                    Click="OnCancelWeightsClick" IsEnabled="False"
+                                    ToolTipService.ToolTip="中止本次 AI 权重生成（已接收的内容会丢弃）"/>
+                        </StackPanel>
+                        <TextBlock x:Name="WeightStatusText" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <StackPanel x:Name="AiStreamingRow" Orientation="Horizontal" Spacing="8"
+                                    Visibility="Collapsed">
+                            <ProgressRing x:Name="AiStreamingRing" Width="18" Height="18" IsActive="True"/>
+                            <TextBlock x:Name="AiStreamingText" Text="AI 生成中…"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <TextBox x:Name="AiRawOutputBox" Header="AI 原始输出（流式接收）" IsReadOnly="True"
+                                 AcceptsReturn="True" TextWrapping="Wrap" Height="120" FontFamily="Consolas"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 PlaceholderText="AI 模式下会实时显示模型返回内容，便于核对权重是否按选项生成"/>
+                        <ListView x:Name="WeightList" MaxHeight="240" SelectionMode="None"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:WeightRow">
+                                    <StackPanel Spacing="2" Padding="0,5">
+                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap"
+                                                   Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                        <TextBlock Text="{x:Bind Distribution}" TextWrapping="Wrap"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. 本地模拟 -->
+                <Border Padding="14" CornerRadius="10"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="3. 本地生成答卷" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <NumberBox x:Name="SampleCountBox" Header="模拟样本数"
+                                       Minimum="1" Maximum="5000" Value="100"
+                                       SpinButtonPlacementMode="Compact"/>
+                            <Button x:Name="GenerateSamplesButton" Grid.Column="1" Content="生成答卷"
+                                    VerticalAlignment="Bottom" Click="OnGenerateSamplesClick"/>
+                        </Grid>
+                        <TextBlock x:Name="ResultStatusText" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="PreviewBox" IsReadOnly="True" AcceptsReturn="True"
+                                 TextWrapping="NoWrap" Height="240" FontFamily="Consolas"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 PlaceholderText="生成后在这里预览前 20 份答卷"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ExportCsvButton" Content="导出 CSV" Click="OnExportCsvClick"/>
+                            <Button x:Name="ExportJsonButton" Content="导出答卷 JSON" Click="OnExportJsonClick"/>
+                            <Button x:Name="ExportWeightsButton" Content="导出权重 JSON" Click="OnExportWeightsClick"/>
+                            <Button x:Name="CopyButton" Content="复制预览" Click="OnCopyClick"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 4. 提交答卷（多线程并发；可选虚拟 IP 出口） -->
+                <Border Padding="14" CornerRadius="10"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="4. 提交答卷（多线程并发）" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            多线程会把上一步生成的答卷分成若干份同时提交，每个线程一个网络出口；勾选“虚拟 IP”时，
+                            各线程先经 VPN 节点建立独立出口（节点来自 Assets\VPN-config.json），节点不可用的线程自动改走直连。
+                        </TextBlock>
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <NumberBox x:Name="SubmitThreadBox" Header="提交线程数"
+                                       Minimum="1" Maximum="16" Value="4"
+                                       SpinButtonPlacementMode="Compact"
+                                       ToolTipService.ToolTip="线程数 = 同时提交的答卷份数 + 独立网络出口数（上限 16）"/>
+                            <ToggleSwitch x:Name="VirtualIpSwitch" Grid.Column="1" Header="虚拟 IP"
+                                          OnContent="使用 VPN 节点出口" OffContent="全部直连"
+                                          IsOn="True" Margin="12,0,0,0"/>
+                            <Button x:Name="LoadJsonButton" Grid.Column="2" Content="导入答卷 JSON…"
+                                    VerticalAlignment="Bottom" Click="OnLoadJsonClick"
+                                    ToolTipService.ToolTip="直接导入已导出的答卷 JSON（如 tests\问卷模拟答卷.json），无需重新生成权重"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="SubmitButton" Content="开始提交"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Click="OnSubmitClick"/>
+                            <Button x:Name="CancelSubmitButton" Content="停止" IsEnabled="False"
+                                    Click="OnCancelSubmitClick"/>
+                            <ProgressRing x:Name="SubmitRing" Width="16" Height="16"
+                                          IsActive="False" Visibility="Collapsed"
+                                          VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ProgressBar x:Name="SubmitProgressBar" Minimum="0" Maximum="1" Value="0" Height="6"/>
+                        <TextBlock x:Name="SubmitStatusText" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

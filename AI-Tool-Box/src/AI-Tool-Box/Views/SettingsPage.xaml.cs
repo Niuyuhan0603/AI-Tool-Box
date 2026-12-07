@@ -320,4 +320,49 @@ public sealed partial class SettingsPage : Page
             _logger.Error(ex, "打开 BetterOffice 资源目录失败");
         }
     }
+
+    // ===== 环境依赖（一键下载） =====
+
+    /// <summary>x:Bind 取反（页面级绑定用）。</summary>
+    private bool Not(bool value) => !value;
+
+    // ItemsRepeater 不会自动给模板元素设置 DataContext；按钮事件需要它定位对应依赖行。
+    private void OnDependencyRowPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
+    {
+        if (args.Element is FrameworkElement element)
+        {
+            element.DataContext = ViewModel.DependencyRows.ElementAtOrDefault(args.Index);
+        }
+    }
+
+    private async void OnInstallDependencyClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not DependencyRow row) return;
+        btn.IsEnabled = false;
+        try
+        {
+            await ViewModel.InstallDependencyAsync(row);
+        }
+        finally
+        {
+            btn.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallAllDependenciesClick(object sender, RoutedEventArgs e)
+        => await ViewModel.InstallAllDependenciesAsync();
+
+    private void OnCancelDependenciesClick(object sender, RoutedEventArgs e)
+        => ViewModel.CancelDependencies();
+
+    private void OnRefreshDependenciesClick(object sender, RoutedEventArgs e)
+        => ViewModel.RefreshDependencies();
+
+    private void OnOpenDependencyDirClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.DataContext is DependencyRow row)
+        {
+            ViewModel.OpenDependencyDirectory(row);
+        }
+    }
 }

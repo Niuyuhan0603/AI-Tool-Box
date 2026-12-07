@@ -16,7 +16,7 @@
         <!-- 标题 + 扩展加载状态 -->
         <StackPanel Grid.Row="0" Spacing="2" Margin="20,14,20,0">
             <StackPanel Orientation="Horizontal" Spacing="10">
-                <FontIcon Glyph="&#xE774;" FontSize="18" Foreground="#00E5FF"/>
+                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE9E9;" FontSize="18" Foreground="#00E5FF"/>
                 <TextBlock Text="Edge扩展引入测试" Style="{StaticResource SubtitleTextBlockStyle}"/>
             </StackPanel>
             <TextBlock x:Name="ExtStatusText" TextWrapping="Wrap" FontSize="12"

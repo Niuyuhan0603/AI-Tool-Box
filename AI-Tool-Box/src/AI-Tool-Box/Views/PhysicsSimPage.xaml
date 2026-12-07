@@ -47,10 +47,14 @@
                     <!-- 画布视野：滚轮以鼠标位置缩放；左键拖动空白处平移（上下左右均可），右键拖动亦可 -->
                     <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right"
                                 VerticalAlignment="Top" Margin="0,8,8,0">
-                        <Button Content="－" Width="36" Click="OnZoomOutClick" ToolTipService.ToolTip="缩小"/>
+                        <Button Width="36" Click="OnZoomOutClick" ToolTipService.ToolTip="缩小">
+                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEBD0;" FontSize="14"/>
+                        </Button>
                         <Button Content="重置视野" MinWidth="80" Click="OnZoomResetClick"
                                 ToolTipService.ToolTip="恢复 100% 缩放并回到原点（清除平移）"/>
-                        <Button Content="＋" Width="36" Click="OnZoomInClick" ToolTipService.ToolTip="放大"/>
+                        <Button Width="36" Click="OnZoomInClick" ToolTipService.ToolTip="放大">
+                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF109;" FontSize="14"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>

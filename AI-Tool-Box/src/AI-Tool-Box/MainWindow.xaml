@@ -15,208 +15,245 @@
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         CompactPaneLength="48"
-                        OpenPaneLength="220"
+                        OpenPaneLength="240"
                         SelectionChanged="OnNavSelectionChanged">
 
             <NavigationView.MenuItems>
-                <NavigationViewItem Tag="Browser" Content="网址导航">
+                <!-- ===== 文件与媒体 ===== -->
+                <NavigationViewItem Content="文件与媒体" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="GlobalNavigationButton"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF418;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="Convert" Content="文件转换">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF18D;" Tag="F18D;F18D"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="PdfViewer" Content="PDF 查看器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF3AC;" Tag="F3AC;F3AC"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="EpubReader" Content="EPUB 阅读器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE178;" Tag="E178;E18C"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="StreamDownload" Content="流媒体下载">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF150;" Tag="F150;F150"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Sniffer" Content="视频/音频嗅探器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEDFF;" Tag="EDFF;EDFF"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="MusicPlayer" Content="音乐播放器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE854;" Tag="E854;E862"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="VideoPlayer" Content="视频播放器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF84C;" Tag="F84C;F864"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="AiAssist" Content="右侧栏AI辅助">
+                <!-- ===== AI 工具 ===== -->
+                <NavigationViewItem Content="AI 工具" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8BD;"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEB33;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="OCR" Content="本地 OCR">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEA65;" Tag="EA65;EA6D"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Ollama" Content="本地 AI 推理">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF1EE;" Tag="F1EE;F1EE"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="MediaSummary" Content="音视频 AI 总结">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xECE2;" Tag="ECE2;ECE0"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="AiAssist" Content="右侧栏AI辅助">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF220;" Tag="F220;F220"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="OCR" Content="本地 OCR">
+                <!-- ===== 教育与学术 ===== -->
+                <NavigationViewItem Content="教育与学术" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Find"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE6E6;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="WrongBook" Content="错题本">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE186;" Tag="E186;E19A"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="AnswerShare" Content="分享题目答案">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF6AF;" Tag="F6AF;F6B8"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Physics" Content="物理模拟器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF08F5;" Tag="F08F5;F0972"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Genetics" Content="生物遗传模拟器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF64C;" Tag="F64C;F656"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Molecule" Content="分子模拟器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF659;" Tag="F659;F663"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Calculator" Content="科学计算器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF20A;" Tag="F20A;F20A"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="FileTransfer" Content="同局域网传文件">
+                <!-- ===== 自动化工具 ===== -->
+                <NavigationViewItem Content="自动化工具" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Sync"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEE37;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="Autoscript" Content="Autoscript 脚本">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2EF;" Tag="F2EF;F2EF"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Automation" Content="工程软件自动化">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEE86;" Tag="EE86;EE86"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Messaging" Content="通讯软件接入">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF8C8;" Tag="F8C8;F8E0"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="AutoAnswer" Content="自动答题">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF3DD;" Tag="F3DD;F3DC"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Todo" Content="待办任务">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2DD;" Tag="F2DD;F2DD"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="SurveySim" Content="问卷模拟答卷">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE369;" Tag="E369;E37E"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="AnswerShare" Content="分享题目答案">
+                <!-- ===== 局域网与网络 ===== -->
+                <NavigationViewItem Content="局域网与网络" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Share"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF45A;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="Browser" Content="网址导航">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF45A;" Tag="F45A;F45E"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="FileTransfer" Content="同局域网传文件">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF190;" Tag="F190;F190"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="LanAI" Content="局域网 AI 服务">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF769;" Tag="F769;F781"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Vpn" Content="VPN">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF6BE;" Tag="F6BE;F6C7"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="AutoAnswer" Content="自动答题">
+                <!-- ===== 创作与编辑 ===== -->
+                <NavigationViewItem Content="创作与编辑" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Edit"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF592;"/>
                     </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="HtmlEditor" Content="HTML 编辑器">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE3BA;" Tag="E3BA;E3CF"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="MindMap" Content="思维导图">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE638;" Tag="E638;E645"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <NavigationViewItem Tag="Novel" Content="AI 小说创作">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE871;" Tag="E871;E87F"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
 
-                <NavigationViewItem Tag="Sniffer" Content="视频/音频嗅探器">
+                <!-- ===== 实验性功能 ===== -->
+                <NavigationViewItem Content="实验性功能" SelectsOnInvoked="False" IsExpanded="False">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Video"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF1D7;"/>
                     </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="LanAI" Content="局域网 AI 服务">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="World"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Ollama" Content="本地 AI 推理">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE99A;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="MediaSummary" Content="音视频 AI 总结">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE91B;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="MindMap" Content="思维导图">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8F1;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="HtmlEditor" Content="HTML 编辑器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE943;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Calculator" Content="科学计算器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8EF;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Todo" Content="待办任务">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Clock"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Physics" Content="物理模拟器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE9CA;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Genetics" Content="生物遗传模拟器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xEC6A;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="WrongBook" Content="错题本">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE82D;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Molecule" Content="分子模拟器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xEC6A;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Novel" Content="AI 小说创作">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE70F;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Autoscript" Content="Autoscript 脚本">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE756;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Messaging" Content="通讯软件接入">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8BD;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Automation" Content="工程软件自动化">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE90F;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Convert" Content="文件转换">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="TwoPage"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="StreamDownload" Content="流媒体下载">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Download"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="EpubReader" Content="EPUB 阅读器">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="OpenFile"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="Vpn" Content="VPN">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Globe"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="JiYuTrainer" Content="极域教室控制">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE95F;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="MusicPlayer" Content="音乐播放器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8D6;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="VideoPlayer" Content="视频播放器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE714;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem Tag="PdfViewer" Content="PDF 查看器">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8A5;"/>
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <!-- 内测人员解锁（设置页输入口令）后可见：带扩展的 WebView2 测试浏览器 -->
-                <NavigationViewItem x:Name="EdgeExtensionTestItem" Tag="EdgeExtensionTest"
-                                    Content="Edge扩展引入测试" Visibility="Collapsed">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE774;"/>
-                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.MenuItems>
+                        <NavigationViewItem Tag="JiYuTrainer" Content="极域教室控制">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF359;" Tag="F359;F359"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                        <!-- 内测人员解锁（设置页输入口令）后可见：带扩展的 WebView2 测试浏览器 -->
+                        <NavigationViewItem x:Name="EdgeExtensionTestItem" Tag="EdgeExtensionTest"
+                                            Content="Edge扩展引入测试" Visibility="Collapsed">
+                            <NavigationViewItem.Icon>
+                                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE9E9;" Tag="E9E9;E9F1"/>
+                            </NavigationViewItem.Icon>
+                        </NavigationViewItem>
+                    </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Tag="Settings" Content="设置">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Setting"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF6A9;" Tag="F6A9;F6B2"/>
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Tag="About" Content="关于软件">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE897;"/>
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF4A3;" Tag="F4A3;F4AA"/>
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>

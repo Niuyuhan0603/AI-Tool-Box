@@ -16,7 +16,7 @@ public interface IAiQuickService
     /// <summary>读取档案对应的 API-Key（免鉴权档案返回 null）。</summary>
     string? ResolveApiKey(AiAssistProfile profile);
 
-    /// <summary>当前档案描述，如 "OpenAI / gpt-4o-mini"；不可用时为提示文本。</summary>
+    /// <summary>当前档案描述，如 "OpenAI / gpt-6.2-sol"；不可用时为提示文本。</summary>
     string Describe();
 
     /// <summary>指定档案/模型的描述（页面内选择器使用）。</summary>
@@ -90,7 +90,7 @@ public sealed class AiQuickService : IAiQuickService
     /// <inheritdoc/>
     public Task<string> AskAsync(string instruction, string content, IProgress<string>? stream = null, CancellationToken ct = default)
     {
-        var profile = ResolveProfile() ?? throw new InvalidOperationException("未配置 AI 提供商，请到「设置 → 右侧栏AI辅助」添加档案并填写 API-Key。");
+        var profile = ResolveProfile() ?? throw new InvalidOperationException("未配置 AI 提供商，请到「设置 → 默认 AI」添加档案并填写 API-Key。");
         return AskAsync(profile, profile.DefaultModel, instruction, content, stream, ct);
     }
 
@@ -101,7 +101,7 @@ public sealed class AiQuickService : IAiQuickService
         ArgumentNullException.ThrowIfNull(profile);
         var key = profile.NoKeyRequired ? null : ResolveApiKey(profile);
         if (!profile.NoKeyRequired && string.IsNullOrWhiteSpace(key))
-            throw new InvalidOperationException($"提供商「{profile.DisplayName}」未填写 API-Key，请到「设置 → 右侧栏AI辅助」填写。");
+            throw new InvalidOperationException($"提供商「{profile.DisplayName}」未填写 API-Key，请到「设置 → 默认 AI」填写。");
 
         var turns = profile.Kind == "anthropic"
             ? new List<ChatTurn> { new() { Role = "user", Content = instruction + "\n\n" + content } }

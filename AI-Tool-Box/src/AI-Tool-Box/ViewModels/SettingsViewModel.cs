@@ -71,6 +71,74 @@ public sealed partial class ApiProfileRow : ObservableObject
     [ObservableProperty] private bool _isTesting;
 }
 
+/// <summary>外部依赖展示行：包装检测结果，支持逐项进度与状态刷新。</summary>
+public sealed partial class DependencyRow : ObservableObject
+{
+    public DependencyRow(DependencyCheck check)
+    {
+        Id = check.Id;
+        Name = check.Name;
+        Description = check.Description;
+        SizeHint = check.SizeHint;
+        IncludedInOneClick = check.IncludedInOneClick;
+        IsOptional = check.Status == DependencyStatus.Optional;
+        ActionLabel = check.ActionLabel;
+        _location = check.Location;
+        _statusText = FormatStatus(check.Status);
+        _isReady = check.Status == DependencyStatus.Ready;
+        _canInstall = check.CanAutoInstall && !_isReady;
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string Description { get; }
+    public string SizeHint { get; }
+    public bool IncludedInOneClick { get; }
+    public bool IsOptional { get; }
+    public string ActionLabel { get; }
+
+    [ObservableProperty] private string _statusText;
+    [ObservableProperty] private bool _isReady;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallVisibility))]
+    private bool _canInstall;
+
+    [ObservableProperty] private string _location;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BusyVisibility))]
+    private bool _isBusy;
+
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private string _resultText = string.Empty;
+
+    /// <summary>安装按钮可见性（x:Bind 在 DataTemplate 内按数据类型解析，故放在行模型上）。</summary>
+    public Microsoft.UI.Xaml.Visibility CanInstallVisibility
+        => CanInstall ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>行内进度条可见性。</summary>
+    public Microsoft.UI.Xaml.Visibility BusyVisibility
+        => IsBusy ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    /// <summary>按最新检测结果刷新状态、路径与可用操作（保留进度/结果文本）。</summary>
+    public void Update(DependencyCheck check)
+    {
+        StatusText = FormatStatus(check.Status);
+        IsReady = check.Status == DependencyStatus.Ready;
+        CanInstall = check.CanAutoInstall && !IsReady;
+        Location = check.Location;
+    }
+
+    private static string FormatStatus(DependencyStatus status) => status switch
+    {
+        DependencyStatus.Ready => "✓ 已就绪",
+        DependencyStatus.Incomplete => "! 不完整",
+        DependencyStatus.Optional => "○ 可选（未安装）",
+        _ => "✗ 缺失",
+    };
+}
+
 /// <summary>设置页视图模型：集中控制面板——用量统计、各功能线程数、FFmpeg 路径、API Key 管理、右侧栏AI辅助、内测人员（Edge 扩展）、数据管理。</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -84,10 +152,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly AiAssistViewModel _assistVm;
     private readonly EdgeExtensionService _edge;
     private readonly IOllamaService _local;
+    private readonly IDependencyBootstrapService _dependencies;
 
     public SettingsViewModel(ILogger logger, IUsageTracker usage, IAppSettingsService settings,
         FfmpegLocator ffmpeg, IApiAiService api, IApiKeyService keyStore, IAiAssistSettingsService assist,
-        AiAssistViewModel assistVm, EdgeExtensionService edge, IOllamaService local)
+        AiAssistViewModel assistVm, EdgeExtensionService edge, IOllamaService local,
+        IDependencyBootstrapService dependencies)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _usage = usage ?? throw new ArgumentNullException(nameof(usage));
@@ -99,6 +169,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _assistVm = assistVm ?? throw new ArgumentNullException(nameof(assistVm));
         _edge = edge ?? throw new ArgumentNullException(nameof(edge));
         _local = local ?? throw new ArgumentNullException(nameof(local));
+        _dependencies = dependencies ?? throw new ArgumentNullException(nameof(dependencies));
 
         // 初始快照
         RefreshUsage();
@@ -138,6 +209,203 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (_isTesterUnlocked) RefreshEdgeExtensions();
         // 已保存 API 信息展示（基地址/模型/Key 掩码）
         RefreshApiProfileRows();
+        // 外部依赖快照
+        RefreshDependencies();
+    }
+
+    // ===== 环境依赖（一键下载） =====
+
+    private CancellationTokenSource? _dependencyDlCts;
+
+    /// <summary>依赖检测结果（UI 绑定）。</summary>
+    public ObservableCollection<DependencyRow> DependencyRows { get; } = new();
+
+    [ObservableProperty] private bool _isDependencyBusy;
+    [ObservableProperty] private double _dependencyOverallProgress;
+    [ObservableProperty] private string _dependencyOverallText = "尚未检测。";
+
+    /// <summary>重新检测全部外部依赖并刷新列表。</summary>
+    [RelayCommand]
+    public void RefreshDependencies()
+    {
+        DependencyRows.Clear();
+        foreach (var check in _dependencies.CheckAll())
+        {
+            DependencyRows.Add(new DependencyRow(check));
+        }
+        DependencyOverallProgress = 0;
+        RefreshDependencySummary();
+        Status = "依赖状态已重新检测。";
+    }
+
+    /// <summary>下载/复制单个依赖（供每行按钮调用）。</summary>
+    public async Task InstallDependencyAsync(DependencyRow row)
+    {
+        if (row is null || IsDependencyBusy) return;
+        _dependencyDlCts?.Dispose();
+        _dependencyDlCts = new CancellationTokenSource();
+        var token = _dependencyDlCts.Token;
+        IsDependencyBusy = true;
+        row.IsBusy = true;
+        row.Progress = 0;
+        row.ResultText = "准备中…";
+        var progress = new Progress<DependencyProgress>(p =>
+        {
+            row.Progress = Math.Clamp(p.Percent, 0, 100);
+            row.ResultText = p.Message;
+        });
+        try
+        {
+            var result = await _dependencies.InstallAsync(row.Id, progress, token);
+            row.Progress = 100;
+            row.ResultText = result;
+            Status = $"{row.Name}：{result}";
+            _logger.Information("依赖安装完成：{Id} {Result}", row.Id, result);
+            RefreshDependencyRow(row);
+        }
+        catch (OperationCanceledException)
+        {
+            row.ResultText = "已取消。";
+            Status = $"{row.Name}：已取消。";
+        }
+        catch (Exception ex)
+        {
+            row.Progress = 0;
+            row.ResultText = $"失败：{ex.Message}";
+            Status = $"{row.Name} 处理失败：{ex.Message}";
+            _logger.Warning(ex, "依赖安装失败：{Id}", row.Id);
+        }
+        finally
+        {
+            row.IsBusy = false;
+            IsDependencyBusy = false;
+            RefreshDependencySummary();
+            _dependencyDlCts?.Dispose();
+            _dependencyDlCts = null;
+        }
+    }
+
+    /// <summary>一键下载所有可自动安装且缺失的依赖。</summary>
+    [RelayCommand]
+    public async Task InstallAllDependenciesAsync()
+    {
+        if (IsDependencyBusy) return;
+        var pending = DependencyRows.Where(r => !r.IsReady && r.IncludedInOneClick).ToList();
+        if (pending.Count == 0)
+        {
+            Status = "所有可自动安装的依赖均已就绪。";
+            return;
+        }
+
+        _dependencyDlCts?.Dispose();
+        _dependencyDlCts = new CancellationTokenSource();
+        var token = _dependencyDlCts.Token;
+        IsDependencyBusy = true;
+        var completed = 0;
+        try
+        {
+            foreach (var row in pending)
+            {
+                token.ThrowIfCancellationRequested();
+                DependencyOverallText = $"（{completed + 1}/{pending.Count}）正在处理 {row.Name}…";
+                DependencyOverallProgress = completed * 100.0 / pending.Count;
+
+                row.IsBusy = true;
+                row.Progress = 0;
+                row.ResultText = "准备中…";
+                var progress = new Progress<DependencyProgress>(p =>
+                {
+                    row.Progress = Math.Clamp(p.Percent, 0, 100);
+                    row.ResultText = p.Message;
+                });
+                try
+                {
+                    var result = await _dependencies.InstallAsync(row.Id, progress, token);
+                    row.Progress = 100;
+                    row.ResultText = result;
+                    _logger.Information("依赖安装完成：{Id} {Result}", row.Id, result);
+                }
+                catch (OperationCanceledException)
+                {
+                    row.ResultText = "已取消。";
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    row.Progress = 0;
+                    row.ResultText = $"失败：{ex.Message}";
+                    _logger.Warning(ex, "一键安装依赖失败：{Id}", row.Id);
+                }
+                finally
+                {
+                    row.IsBusy = false;
+                }
+
+                RefreshDependencyRow(row);
+                completed++;
+                DependencyOverallProgress = completed * 100.0 / pending.Count;
+            }
+
+            DependencyOverallText = $"完成：已处理 {completed}/{pending.Count} 项。";
+            Status = DependencyOverallText;
+        }
+        catch (OperationCanceledException)
+        {
+            DependencyOverallText = $"已取消（完成 {completed}/{pending.Count} 项）。";
+            Status = DependencyOverallText;
+        }
+        finally
+        {
+            IsDependencyBusy = false;
+            RefreshDependencySummary();
+            _dependencyDlCts?.Dispose();
+            _dependencyDlCts = null;
+        }
+    }
+
+    /// <summary>取消正在进行的批量下载。</summary>
+    [RelayCommand]
+    public void CancelDependencies()
+    {
+        if (_dependencyDlCts is { IsCancellationRequested: false })
+        {
+            _dependencyDlCts.Cancel();
+            Status = "正在取消依赖下载…";
+        }
+    }
+
+    /// <summary>打开指定依赖的目标目录（文件资源管理器）。</summary>
+    public void OpenDependencyDirectory(DependencyRow row)
+    {
+        try
+        {
+            var dir = _dependencies.GetOpenDirectory(row.Id);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{dir}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Status = $"打开依赖目录失败：{ex.Message}";
+            _logger.Warning(ex, "打开依赖目录失败：{Id}", row.Id);
+        }
+    }
+
+    private void RefreshDependencyRow(DependencyRow row)
+    {
+        var check = _dependencies.CheckAll().FirstOrDefault(c => c.Id == row.Id);
+        if (check is not null) row.Update(check);
+    }
+
+    private void RefreshDependencySummary()
+    {
+        if (IsDependencyBusy) return;
+        var required = DependencyRows.Where(r => !r.IsOptional).ToList();
+        var ready = required.Count(r => r.IsReady);
+        DependencyOverallText = $"必备依赖已就绪 {ready}/{required.Count}；可选 {DependencyRows.Count - required.Count} 项。";
     }
 
     // ===== 用量统计 =====
@@ -462,6 +730,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 已保存的 Key 不回显明文，只给掩码占位
         var saved = _keyStore.Load(AssistKeyName(value));
         AssistApiKeyInput = string.IsNullOrEmpty(saved) ? string.Empty : new string('*', saved.Length);
+
+        // 选中的档案就是全局“默认 AI”：立即持久化，所有功能统一读取 SelectedProfileId
+        if (_assist.Settings.SelectedProfileId != value.Id)
+        {
+            _assist.Settings.SelectedProfileId = value.Id;
+            _assist.Save();
+            _assistVm.SelectedProfile = value;
+            Status = $"默认 AI 已切换为“{value.DisplayName}”，全应用 AI 功能立即生效。";
+            _logger.Information("默认 AI 已切换：{Name} {Model}", value.DisplayName, value.DefaultModel);
+        }
     }
 
     private static string AssistKeyName(AiAssistProfile p) => $"assist:{p.Id}";
@@ -680,7 +958,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             DisplayName = "自定义 OpenAI 兼容",
             Kind = "openai",
             BaseUrl = "https://api.openai.com/v1",
-            DefaultModel = "gpt-4o-mini"
+            DefaultModel = "gpt-6.2-sol"
         };
         _assist.Settings.Profiles.Add(p);
         _assist.Save();

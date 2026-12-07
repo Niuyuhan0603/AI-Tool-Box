@@ -9,6 +9,9 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- FluentSystemIcons（MIT）：线框 / 填充两套字体，随包分发，Win10/11 外观一致 -->
+            <FontFamily x:Key="IconFontRegular">ms-appx:///Assets/Fonts/FluentSystemIcons-Regular.ttf#FluentSystemIcons-Regular</FontFamily>
+            <FontFamily x:Key="IconFontFilled">ms-appx:///Assets/Fonts/FluentSystemIcons-Filled.ttf#FluentSystemIcons-Filled</FontFamily>
             <!-- DataTemplate 内的 x:Bind 转换器会在模板根元素找不到本地资源时回退到应用资源，
                  因此放在这里可避免 "Cannot find a resource with the given key" 崩溃 -->
             <converters:BoolToVisibilityConverter x:Key="InvBoolVis" Invert="True"/>

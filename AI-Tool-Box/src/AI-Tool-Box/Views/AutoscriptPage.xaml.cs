@@ -28,7 +28,7 @@ for i = 1, 10 do
 end
 toolbox.log("1+2+...+10 = " .. sum)
 
--- 调用 AI（需在 设置 → 右侧栏AI辅助 配置提供商）
+-- 调用 AI（需在 设置 → 默认 AI 配置提供商）
 -- local answer = toolbox.ai("用一句话解释什么是 Lua 沙箱")
 -- toolbox.log("AI：" .. answer)
 

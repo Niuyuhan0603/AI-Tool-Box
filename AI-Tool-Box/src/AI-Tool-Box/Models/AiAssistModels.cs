@@ -16,7 +16,7 @@ public sealed class AiAssistProfile
     public string BaseUrl { get; set; } = "https://api.openai.com/v1";
 
     /// <summary>默认模型标识（可在侧栏临时修改）。</summary>
-    public string DefaultModel { get; set; } = "gpt-4o-mini";
+    public string DefaultModel { get; set; } = "gpt-6.2-sol";
 
     /// <summary>该档案可选的模型候选（远端厂商来自预置表；本地档案运行时从本机读取）。</summary>
     public List<string> Models { get; set; } = new();
@@ -59,7 +59,7 @@ public sealed class AiProviderPreset
     public override string ToString() => DisplayName;
 }
 
-/// <summary>主流厂商预填充表（2026 年常见服务；模型可自行改成账号可用名称）。</summary>
+/// <summary>主流厂商预填充表（2026-12 常见服务；模型可自行改成账号可用名称）。</summary>
 public static class AiProviderPresets
 {
     /// <summary>全部预置厂商。</summary>
@@ -70,16 +70,16 @@ public static class AiProviderPresets
             Id = "deepseek",
             DisplayName = "DeepSeek（官方）",
             BaseUrl = "https://api.deepseek.com/v1",
-            Models = ["deepseek-chat", "deepseek-reasoner"],
+            Models = ["deepseek-flash", "deepseek-v4-pro"],
             ApplyUrl = "https://platform.deepseek.com/api_keys",
-            Note = "deepseek-chat = 最新 V3.x 通用对话（快、便宜）；deepseek-reasoner = R1 深度思考（推理更强、更慢）"
+            Note = "deepseek-flash = V4.1 Flash（快、便宜，2026-10-17 版本）；deepseek-v4-pro = 深度推理。旧名 deepseek-chat / deepseek-reasoner 已于 2026-07-24 停用"
         },
         new()
         {
             Id = "openai",
             DisplayName = "OpenAI",
             BaseUrl = "https://api.openai.com/v1",
-            Models = ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "o4-mini"],
+            Models = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.2"],
             ApplyUrl = "https://platform.openai.com/api-keys"
         },
         new()
@@ -88,7 +88,7 @@ public static class AiProviderPresets
             DisplayName = "Anthropic Claude",
             Kind = "anthropic",
             BaseUrl = "https://api.anthropic.com",
-            Models = ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"],
+            Models = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5"],
             ApplyUrl = "https://console.anthropic.com/settings/keys"
         },
         new()
@@ -96,7 +96,7 @@ public static class AiProviderPresets
             Id = "gemini",
             DisplayName = "Google Gemini（OpenAI 兼容）",
             BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            Models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            Models = ["gemini-3.8-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"],
             ApplyUrl = "https://aistudio.google.com/apikey"
         },
         new()
@@ -104,7 +104,7 @@ public static class AiProviderPresets
             Id = "qwen",
             DisplayName = "阿里云通义千问（DashScope）",
             BaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            Models = ["qwen-max", "qwen-plus", "qwen-turbo", "qwen3-max"],
+            Models = ["qwen4-max", "qwen3.7-plus", "qwen3.8-flash", "deepseek-v4.1-flash"],
             ApplyUrl = "https://bailian.console.aliyun.com/",
             Note = "需要百炼/DashScope 的 API-Key（sk- 开头）"
         },
@@ -113,8 +113,7 @@ public static class AiProviderPresets
             Id = "kimi",
             DisplayName = "月之暗面 Kimi",
             BaseUrl = "https://api.moonshot.cn/v1",
-            Models = ["kimi-k2-0905-preview", "kimi-k2-turbo-preview",
-                "moonshot-v1-128k", "moonshot-v1-32k", "moonshot-v1-8k"],
+            Models = ["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code", "kimi-k2.6"],
             ApplyUrl = "https://platform.moonshot.cn/console/api-keys"
         },
         new()
@@ -122,7 +121,7 @@ public static class AiProviderPresets
             Id = "glm",
             DisplayName = "智谱 GLM",
             BaseUrl = "https://open.bigmodel.cn/api/paas/v4",
-            Models = ["glm-4.5", "glm-4.5-air", "glm-4-plus", "glm-4-flash"],
+            Models = ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2"],
             ApplyUrl = "https://open.bigmodel.cn/usercenter/apikeys"
         },
         new()
@@ -130,8 +129,7 @@ public static class AiProviderPresets
             Id = "qianfan",
             DisplayName = "百度千帆（文心 / 千帆大模型）",
             BaseUrl = "https://qianfan.baidubce.com/v2",
-            Models = ["ernie-4.5-turbo-128k", "ernie-4.5-8k-preview", "deepseek-v3",
-                "ernie-4.0-8k", "ernie-speed-8k"],
+            Models = ["ernie-5.1", "ernie-5.0", "deepseek-v4.1-flash", "deepseek-v4-pro-0813"],
             ApplyUrl = "https://console.bce.baidu.com/iam/#/iam/apikey/list",
             Note = "千帆 v2 为 OpenAI 兼容端点，API-Key 填 IAM 的 API Key（也可在控制台创建应用获取）"
         },
@@ -140,8 +138,8 @@ public static class AiProviderPresets
             Id = "siliconflow",
             DisplayName = "硅基流动 SiliconFlow",
             BaseUrl = "https://api.siliconflow.cn/v1",
-            Models = ["deepseek-ai/DeepSeek-V3.2", "Qwen/Qwen3-235B-A22B-Instruct-2507",
-                "moonshotai/Kimi-K2-Instruct-0905"],
+            Models = ["deepseek-ai/DeepSeek-V4.1-Flash", "deepseek-ai/DeepSeek-V4-Flash",
+                "Qwen/Qwen3.8-2.4T-A95B", "Qwen/Qwen3.5-9B"],
             ApplyUrl = "https://cloud.siliconflow.cn/account/ak"
         },
         new()
@@ -149,8 +147,8 @@ public static class AiProviderPresets
             Id = "openrouter",
             DisplayName = "OpenRouter（聚合网关）",
             BaseUrl = "https://openrouter.ai/api/v1",
-            Models = ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4.5",
-                "deepseek/deepseek-chat", "google/gemini-2.5-flash"],
+            Models = ["openai/gpt-6.2-sol", "anthropic/claude-sonnet-5.5",
+                "deepseek/deepseek-v4.1-flash", "google/gemini-3.8-flash"],
             ApplyUrl = "https://openrouter.ai/keys",
             Note = "一个 Key 可用多家模型，模型名按 OpenRouter 命名"
         },
@@ -159,7 +157,7 @@ public static class AiProviderPresets
             Id = "xai",
             DisplayName = "xAI Grok",
             BaseUrl = "https://api.x.ai/v1",
-            Models = ["grok-4", "grok-3", "grok-3-mini"],
+            Models = ["grok-4.7", "grok-4.6", "grok-4.5"],
             ApplyUrl = "https://console.x.ai/"
         },
         new()
@@ -167,7 +165,7 @@ public static class AiProviderPresets
             Id = "doubao",
             DisplayName = "火山方舟 豆包",
             BaseUrl = "https://ark.cn-beijing.volces.com/api/v3",
-            Models = ["doubao-pro-32k"],
+            Models = ["doubao-seed-2-1-pro-260915", "doubao-seed-2-0-lite-260428", "doubao-seed-evolving"],
             ApplyUrl = "https://console.volcengine.com/ark",
             Note = "方舟通常要求填写推理接入点 ID（形如 ep-xxxx）作为模型名"
         },
@@ -187,6 +185,9 @@ public static class AiProviderPresets
 /// <summary>右侧栏 AI 辅助持久化设置（不含 API-Key）。</summary>
 public sealed class AiAssistSettings
 {
+    /// <summary>配置结构版本：0/1 = 旧版模型预置；2 = 2026-12 预置模型。</summary>
+    public int SettingsVersion { get; set; }
+
     /// <summary>提供商档案列表。</summary>
     public List<AiAssistProfile> Profiles { get; set; } = CreateDefaultProfiles();
 
@@ -201,32 +202,32 @@ public sealed class AiAssistSettings
             DisplayName = "OpenAI",
             Kind = "openai",
             BaseUrl = "https://api.openai.com/v1",
-            DefaultModel = "gpt-4o-mini",
-            Models = ["gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o4-mini"]
+            DefaultModel = "gpt-6.2-sol",
+            Models = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.2"]
         },
         new()
         {
             DisplayName = "DeepSeek",
             Kind = "openai",
             BaseUrl = "https://api.deepseek.com/v1",
-            DefaultModel = "deepseek-chat",
-            Models = ["deepseek-chat", "deepseek-reasoner"]
+            DefaultModel = "deepseek-flash",
+            Models = ["deepseek-flash", "deepseek-v4-pro"]
         },
         new()
         {
             DisplayName = "Anthropic",
             Kind = "anthropic",
             BaseUrl = "https://api.anthropic.com",
-            DefaultModel = "claude-sonnet-4-5",
-            Models = ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"]
+            DefaultModel = "claude-sonnet-5-5",
+            Models = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5"]
         },
         new()
         {
             DisplayName = "Gemini（OpenAI 兼容端点）",
             Kind = "openai",
             BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            DefaultModel = "gemini-2.5-flash",
-            Models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"]
+            DefaultModel = "gemini-3.8-flash",
+            Models = ["gemini-3.8-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"]
         },
         new()
         {

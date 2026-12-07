@@ -50,11 +50,11 @@ public sealed class LanPeer : IEquatable<LanPeer>
     /// <summary>友好显示。</summary>
     public string Display => $"{Alias}（{IpAddress}:{Port}{(Https ? " · HTTPS" : string.Empty)}）";
 
-    /// <summary>设备类型图标字符（Segoe Fluent Icons）。</summary>
+    /// <summary>设备类型图标字符（FluentSystemIcons Regular）。</summary>
     public string Glyph => DeviceType.Equals("mobile", StringComparison.OrdinalIgnoreCase) ||
                            DeviceType.Equals("phone", StringComparison.OrdinalIgnoreCase)
-        ? "\uE8EA"   // CellPhone
-        : "\uE7F8";  // Devices2 / desktop
+        ? "\uF5E0"   // Phone20Regular
+        : "\uF359";  // Desktop20Regular
 
     /// <inheritdoc/>
     public bool Equals(LanPeer? other)

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Serilog;
 using System.Text;
 using Windows.ApplicationModel.DataTransfer;
@@ -21,6 +22,14 @@ public sealed partial class SnifferPage : Page
     private readonly ISnifferService _sniffer;
     private readonly SnifferViewModel _viewModel;
     private readonly DispatcherQueue _dispatcher;
+
+    /// <summary>FluentSystemIcons Regular 图标（供动态右键菜单使用）。</summary>
+    private static FontIcon FluentIcon(string glyph) => new()
+    {
+        Glyph = glyph,
+        FontFamily = new FontFamily(
+            "ms-appx:///Assets/Fonts/FluentSystemIcons-Regular.ttf#FluentSystemIcons-Regular")
+    };
     private DispatcherQueueTimer? _urlSyncTimer;
     private bool _isEditingUrl;
 
@@ -178,17 +187,17 @@ public sealed partial class SnifferPage : Page
 
             var flyout = new MenuFlyout();
 
-            var miCopy = new MenuFlyoutItem { Text = "复制真实地址", Icon = new FontIcon { Glyph = "\uE8C8" } };
+            var miCopy = new MenuFlyoutItem { Text = "复制真实地址", Icon = FluentIcon("\uF32B") };
             miCopy.Click += (_, _) =>
             {
                 CopyText(item.Url);
                 ViewModel.Status = "已复制真实媒体地址。";
             };
 
-            var miDetail = new MenuFlyoutItem { Text = "查看详情（真实地址/类型/大小/请求头）", Icon = new FontIcon { Glyph = "\uE946" } };
+            var miDetail = new MenuFlyoutItem { Text = "查看详情（真实地址/类型/大小/请求头）", Icon = FluentIcon("\uF4A3") };
             miDetail.Click += async (_, _) => await ShowItemDetailsAsync(item);
 
-            var miDownload = new MenuFlyoutItem { Text = "下载此资源", Icon = new FontIcon { Glyph = "\uE896" } };
+            var miDownload = new MenuFlyoutItem { Text = "下载此资源", Icon = FluentIcon("\uF150") };
             miDownload.Click += async (_, _) => await ViewModel.DownloadResourceAsync(item);
 
             flyout.Items.Add(miCopy);
@@ -216,25 +225,25 @@ public sealed partial class SnifferPage : Page
 
             if (task is not null)
             {
-                var miRetry = new MenuFlyoutItem { Text = "重新下载", Icon = new FontIcon { Glyph = "\uE72C" } };
+                var miRetry = new MenuFlyoutItem { Text = "重新下载", Icon = FluentIcon("\uF13D") };
                 miRetry.Click += async (_, _) => await ViewModel.RetryDownloadAsync(task);
 
-                var miCopyUrl = new MenuFlyoutItem { Text = "复制下载地址", Icon = new FontIcon { Glyph = "\uE8C8" } };
+                var miCopyUrl = new MenuFlyoutItem { Text = "复制下载地址", Icon = FluentIcon("\uF32B") };
                 miCopyUrl.Click += (_, _) =>
                 {
                     CopyText(task.Url);
                     ViewModel.Status = "已复制下载地址。";
                 };
 
-                var miOpenFile = new MenuFlyoutItem { Text = "打开文件", Icon = new FontIcon { Glyph = "\uE8E5" } };
+                var miOpenFile = new MenuFlyoutItem { Text = "打开文件", Icon = FluentIcon("\uF582") };
                 miOpenFile.IsEnabled = task.IsCompleted && File.Exists(task.LocalPath);
                 miOpenFile.Click += (_, _) => OpenPath(task.LocalPath);
 
-                var miOpenFolder = new MenuFlyoutItem { Text = "打开所在文件夹", Icon = new FontIcon { Glyph = "\uE838" } };
+                var miOpenFolder = new MenuFlyoutItem { Text = "打开所在文件夹", Icon = FluentIcon("\uF42E") };
                 miOpenFolder.IsEnabled = File.Exists(task.LocalPath);
                 miOpenFolder.Click += (_, _) => OpenPath(Path.GetDirectoryName(task.LocalPath));
 
-                var miDelete = new MenuFlyoutItem { Text = "删除任务", Icon = new FontIcon { Glyph = "\uE74D" } };
+                var miDelete = new MenuFlyoutItem { Text = "删除任务", Icon = FluentIcon("\uF34C") };
                 miDelete.Click += (_, _) => ViewModel.RemoveDownload(task);
 
                 flyout.Items.Add(miRetry);
@@ -248,7 +257,7 @@ public sealed partial class SnifferPage : Page
             }
 
             // 列表空白处右键也可清除已结束的任务
-            var miClear = new MenuFlyoutItem { Text = "清除已完成 / 失败的任务", Icon = new FontIcon { Glyph = "\uE894" } };
+            var miClear = new MenuFlyoutItem { Text = "清除已完成 / 失败的任务", Icon = FluentIcon("\uF201") };
             miClear.Click += (_, _) => ViewModel.ClearFinishedDownloads();
             flyout.Items.Add(miClear);
 

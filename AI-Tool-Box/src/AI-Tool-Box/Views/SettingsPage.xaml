@@ -58,6 +58,86 @@
                     </StackPanel>
                 </controls:Expander>
 
+                <!-- ===== 环境依赖 / 一键下载 ===== -->
+                <controls:Expander Header="环境依赖（一键下载所有依赖）" IsExpanded="True"
+                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="下列组件需在本机额外准备。点击「一键下载所有缺失依赖」会依次下载并自动配置可获取的项；标记为「可选」的项需手动放置（体积大或需交互安装）。"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="一键下载所有缺失依赖" Style="{StaticResource AccentButtonStyle}"
+                                    Click="OnInstallAllDependenciesClick"
+                                    IsEnabled="{x:Bind Not(ViewModel.IsDependencyBusy), Mode=OneWay}"/>
+                            <Button Content="取消" Click="OnCancelDependenciesClick"
+                                    IsEnabled="{x:Bind ViewModel.IsDependencyBusy, Mode=OneWay}"/>
+                            <Button Content="重新检测" Click="OnRefreshDependenciesClick"
+                                    IsEnabled="{x:Bind Not(ViewModel.IsDependencyBusy), Mode=OneWay}"/>
+                        </StackPanel>
+                        <ProgressBar Minimum="0" Maximum="100" Height="6"
+                                     Value="{x:Bind ViewModel.DependencyOverallProgress, Mode=OneWay}"/>
+                        <TextBlock Text="{x:Bind ViewModel.DependencyOverallText, Mode=OneWay}"
+                                   Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
+
+                        <controls:ItemsRepeater ItemsSource="{x:Bind ViewModel.DependencyRows, Mode=OneWay}"
+                                                ElementPrepared="OnDependencyRowPrepared">
+                            <controls:ItemsRepeater.Layout>
+                                <controls:StackLayout Spacing="6"/>
+                            </controls:ItemsRepeater.Layout>
+                            <controls:ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="vm:DependencyRow">
+                                    <Border Padding="10,8" CornerRadius="8"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1">
+                                        <Grid RowSpacing="4" ColumnSpacing="10">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{x:Bind SizeHint}" FontSize="11" Opacity="0.65" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Vertical" Spacing="4" VerticalAlignment="Top">
+                                                <Button Content="{x:Bind ActionLabel}" Click="OnInstallDependencyClick"
+                                                        Visibility="{x:Bind CanInstallVisibility, Mode=OneWay}"/>
+                                                <Button Content="打开目录" Click="OnOpenDependencyDirClick"/>
+                                            </StackPanel>
+
+                                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{x:Bind Description}"
+                                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{x:Bind Location, Mode=OneWay}"
+                                                       FontFamily="Consolas" FontSize="11" Opacity="0.8"
+                                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                            <ProgressBar Grid.Row="3" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Height="4"
+                                                         Value="{x:Bind Progress, Mode=OneWay}"
+                                                         Visibility="{x:Bind BusyVisibility, Mode=OneWay}"/>
+                                            <TextBlock Grid.Row="4" Grid.ColumnSpan="2" Text="{x:Bind ResultText, Mode=OneWay}"
+                                                       FontSize="11" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </controls:ItemsRepeater.ItemTemplate>
+                        </controls:ItemsRepeater>
+                    </StackPanel>
+                </controls:Expander>
+
                 <!-- ===== 用量统计区 ===== -->
                 <controls:Expander Header="用量统计" IsExpanded="True"
                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
@@ -214,6 +294,16 @@
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
+                        <TextBlock Text="下载途径：上游以 npm 包发布（@betteroffice/docx / pptx / xlsx），国内建议使用 npmmirror 镜像：pnpm add @betteroffice/docx @betteroffice/pptx @betteroffice/xlsx --registry=https://registry.npmmirror.com"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        <StackPanel Spacing="0">
+                            <HyperlinkButton Content="BetterOffice 源码 / 发布（GitHub）"
+                                             NavigateUri="https://github.com/openooxml/betteroffice"/>
+                            <HyperlinkButton Content="BetterOffice 文档"
+                                             NavigateUri="https://docs.betteroffice.dev/docs/javascript"/>
+                        </StackPanel>
                         <TextBlock x:Name="OfficeBundleMissingText" FontSize="12" Opacity="0.85"
                                    TextWrapping="Wrap" Visibility="Collapsed"/>
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -254,20 +344,20 @@
                     </StackPanel>
                 </controls:Expander>
 
-                <!-- ===== 右侧栏AI辅助 ===== -->
-                <controls:Expander Header="右侧栏AI辅助（提供商档案 + API-Key）" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <!-- ===== 默认 AI（全局共用） ===== -->
+                <controls:Expander Header="默认 AI（全局共用：提供商 / 模型 / API-Key）" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="在此为各 AI 提供商填写 API-Key（DPAPI 加密存储）。未填写 Key 时在侧栏发起请求会弹窗提示。"
+                        <TextBlock Text="在这里指定全应用共用的默认 AI。右侧栏、问卷权重、AI 解析等所有功能都使用这一个配置；从已保存的提供商中选中即生效，无需重复填写。"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
 
-                        <TextBlock Text="厂商与模型请在上方「AI API 配置」中选择并保存；这里用于查看/微调已保存的提供商档案与 Key。"
+                        <TextBlock Text="提供商与模型可先在上方「AI API 配置」中添加；这里用于切换默认 AI，并可查看/微调已保存的基地址、模型与 Key。"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
 
-                        <ComboBox Header="提供商档案"
+                        <ComboBox Header="默认 AI（从已保存的提供商中选择，选中即生效）"
                                   ItemsSource="{x:Bind ViewModel.AssistProfiles, Mode=OneWay}"
                                   SelectedItem="{x:Bind ViewModel.SelectedAssistProfile, Mode=TwoWay}"
                                   DisplayMemberPath="DisplayName"
@@ -277,7 +367,7 @@
                         <TextBox Header="API 基地址" Text="{x:Bind ViewModel.AssistBaseUrl, Mode=TwoWay}"
                                  PlaceholderText="OpenAI 兼容含 /v1；Anthropic 填根地址"/>
                         <TextBox Header="默认模型" Text="{x:Bind ViewModel.AssistModel, Mode=TwoWay}"
-                                 PlaceholderText="如 gpt-4o-mini / deepseek-chat / claude-sonnet-4-5"/>
+                                 PlaceholderText="如 gpt-6.2-sol / deepseek-flash / claude-sonnet-5-5"/>
                         <TextBox Header="会话 SessionID" Text="{x:Bind ViewModel.AssistSessionId, Mode=TwoWay}"
                                  PlaceholderText="用于区分/追踪会话；留空则自动生成"/>
                         <TextBlock Text="SessionID 会随请求发送（OpenAI 走 user 字段、Anthropic 走 metadata.user_id，并附加 X-Session-Id 头），便于厂商侧统计与排查。"

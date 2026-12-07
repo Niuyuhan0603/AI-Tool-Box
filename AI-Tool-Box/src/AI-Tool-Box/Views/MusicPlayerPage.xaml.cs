@@ -351,12 +351,12 @@ public sealed partial class MusicPlayerPage : Page
         if (_player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
         {
             _player.Pause();
-            PlayBtn.Content = "\uE768"; // Play
+            PlayPauseIcon.Glyph = "\uF605"; // Play
         }
         else
         {
             _player.Play();
-            PlayBtn.Content = "\uE769"; // Pause
+            PlayPauseIcon.Glyph = "\uF5A1"; // Pause
         }
     }
 
@@ -413,7 +413,7 @@ public sealed partial class MusicPlayerPage : Page
                     if (_currentIndex >= _currentView.Count - 1)
                     {
                         // 播完列表停止
-                        page.PlayBtn.Content = "\uE768";
+                        page.PlayPauseIcon.Glyph = "\uF605";
                     }
                     else page.SelectSongByOffset(1);
                     break;

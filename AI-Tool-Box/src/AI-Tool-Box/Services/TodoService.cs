@@ -137,6 +137,19 @@ public sealed class TodoService
         if (!_timer.IsRunning) _timer.Start();
     }
 
+    /// <summary>停止调度（应用退出时调用，避免关闭过程中再弹出提醒窗口）。</summary>
+    public void Stop()
+    {
+        try
+        {
+            if (_timer.IsRunning) _timer.Stop();
+        }
+        catch
+        {
+            // 退出阶段 DispatcherQueue 可能已关闭，忽略。
+        }
+    }
+
     /// <summary>新增待办并返回。</summary>
     public TodoItem Add(string title, DateTime dueAt, bool repeat, int repeatCount, int repeatDelayMinutes)
     {

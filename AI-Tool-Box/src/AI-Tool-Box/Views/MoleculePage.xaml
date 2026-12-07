@@ -157,7 +157,7 @@
         </Grid>
 
         <TextBlock x:Name="StatusText" Grid.Row="2" FontSize="12" Opacity="0.85" TextWrapping="Wrap"
-                   Text="结构渲染使用本地 SmilesDrawer（离线）；AI 互转需要「设置 → 右侧栏AI辅助」中的提供商与 API-Key。"/>
+                   Text="结构渲染使用本地 SmilesDrawer（离线）；AI 互转需要「设置 → 默认 AI」中的提供商与 API-Key。"/>
 
         <sim:Chem3DView x:Name="Chem3D" Grid.Row="1" Visibility="Collapsed"/>
     </Grid>

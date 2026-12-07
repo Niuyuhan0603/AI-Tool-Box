@@ -29,9 +29,6 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Orientation="Horizontal">
-                    <StackPanel.Resources>
-                        <FontFamily x:Key="SegoeIconFont">Segoe MDL2 Assets</FontFamily>
-                    </StackPanel.Resources>
                     <!-- 曲绘 -->
                     <Border Width="200" Height="200" CornerRadius="14"
                             Background="#1A2733" BorderBrush="#33FFFFFF" BorderThickness="1">
@@ -129,12 +126,15 @@
 
             <!-- 控制按钮组 -->
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="PrevBtn" Content="&#xE892;" FontFamily="Segoe MDL2 Assets"
-                        Click="OnPrevClick" Width="40" Height="40" FontSize="16"/>
-                <Button x:Name="PlayBtn" Content="&#xE768;" FontFamily="Segoe MDL2 Assets"
-                        Click="OnPlayPauseClick" Width="52" Height="52" FontSize="20" Margin="8,0,0,0"/>
-                <Button x:Name="NextBtn" Content="&#xE893;" FontFamily="Segoe MDL2 Assets"
-                        Click="OnNextClick" Width="40" Height="40" FontSize="16" Margin="8,0,0,0"/>
+                <Button x:Name="PrevBtn" Click="OnPrevClick" Width="40" Height="40">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF628;" FontSize="16"/>
+                </Button>
+                <Button x:Name="PlayBtn" Click="OnPlayPauseClick" Width="52" Height="52" Margin="8,0,0,0">
+                    <FontIcon x:Name="PlayPauseIcon" FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF605;" FontSize="20"/>
+                </Button>
+                <Button x:Name="NextBtn" Click="OnNextClick" Width="40" Height="40" Margin="8,0,0,0">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF569;" FontSize="16"/>
+                </Button>
             </StackPanel>
 
             <!-- 进度条 + 时间 -->
@@ -155,7 +155,7 @@
             <!-- 播放模式 + 音量 -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="ModeBtn" Content="列表顺序" Click="OnModeClick" FontSize="12" Padding="10,4"/>
-                <FontIcon Glyph="&#xE767;" FontSize="14" Foreground="#9FB6C6" Margin="14,0,6,0"/>
+                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEB42;" FontSize="14" Foreground="#9FB6C6" Margin="14,0,6,0"/>
                 <Slider x:Name="VolumeSlider" Width="90" Minimum="0" Maximum="100" Value="80"
                         ValueChanged="OnVolumeChanged" VerticalAlignment="Center"/>
             </StackPanel>

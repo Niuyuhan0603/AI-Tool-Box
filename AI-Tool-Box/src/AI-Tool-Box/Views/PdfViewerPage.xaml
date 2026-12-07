@@ -32,17 +32,25 @@
                 <Button Content="打开 PDF…"
                         Style="{StaticResource AccentButtonStyle}"
                         Click="OnOpenClick"/>
-                <Button Content="◀" ToolTipService.ToolTip="上一页" Click="OnPrevClick"/>
+                <Button ToolTipService.ToolTip="上一页" Click="OnPrevClick">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2AA;" FontSize="14"/>
+                </Button>
                 <TextBlock x:Name="PageIndicator"
                            Text="– / –"
                            VerticalAlignment="Center"
                            MinWidth="70"
                            TextAlignment="Center"
                            Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
-                <Button Content="▶" ToolTipService.ToolTip="下一页" Click="OnNextClick"/>
+                <Button ToolTipService.ToolTip="下一页" Click="OnNextClick">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2B0;" FontSize="14"/>
+                </Button>
                 <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
-                <Button Content="＋" ToolTipService.ToolTip="放大" Click="OnZoomInClick" Padding="10,4"/>
-                <Button Content="－" ToolTipService.ToolTip="缩小" Click="OnZoomOutClick" Padding="10,4"/>
+                <Button ToolTipService.ToolTip="放大" Click="OnZoomInClick" Padding="10,4">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF109;" FontSize="14"/>
+                </Button>
+                <Button ToolTipService.ToolTip="缩小" Click="OnZoomOutClick" Padding="10,4">
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEBD0;" FontSize="14"/>
+                </Button>
                 <Button Content="适应宽度" ToolTipService.ToolTip="页面适应窗口宽度" Click="OnFitWidthClick"/>
                 <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
                 <!-- 查看模式切换：单页（批注/裁剪）/ 滑动查看（连续滚动全部页） -->

@@ -139,7 +139,7 @@ public sealed partial class AutoAnswerPage : Page
             var prevId = _assist.Settings.SelectedProfileId;
             OnlineApiSelector.ItemsSource = passed;
             ApiTestStatusText.Text = passed.Count == 0
-                ? "没有连通性测试通过的档案：请到「设置 → 右侧栏AI辅助」配置 API-Key 后重试。"
+                ? "没有连通性测试通过的档案：请到「设置 → 默认 AI」配置 API-Key 后重试。"
                 : $"通过 {passed.Count} 个档案（共 {profiles.Count} 个）。";
 
             var pick = passed.FirstOrDefault(c => c.Profile.Id == prevId) ?? passed.FirstOrDefault();

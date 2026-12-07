@@ -27,11 +27,13 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="待办提醒" FontSize="12" Foreground="#17A2B8" FontWeight="SemiBold"
                                VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" x:Name="CloseButton" Content="&#x2715;"
-                            FontSize="12" Padding="8,2" MinWidth="0" MinHeight="0"
+                    <Button Grid.Column="1" x:Name="CloseButton"
+                            Padding="8,2" MinWidth="0" MinHeight="0"
                             Background="Transparent" BorderThickness="0" Click="OnCloseClick"
                             Foreground="#6B7680"
-                            ToolTipService.ToolTip="关闭提醒"/>
+                            ToolTipService.ToolTip="关闭提醒">
+                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF369;" FontSize="12"/>
+                    </Button>
                 </Grid>
 
                 <StackPanel Grid.Row="1" Spacing="2">

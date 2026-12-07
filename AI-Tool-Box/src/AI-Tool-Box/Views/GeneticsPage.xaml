@@ -112,7 +112,7 @@
                     </ScrollViewer>
                     <TextBox x:Name="AiOutput" AcceptsReturn="True" TextWrapping="Wrap" IsReadOnly="True"
                              Height="180" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             PlaceholderText="AI 输出（需要先在 设置 → 右侧栏AI辅助 配置提供商）"/>
+                             PlaceholderText="AI 输出（需要先在 设置 → 默认 AI 配置提供商）"/>
                 </StackPanel>
             </Border>
 

@@ -174,6 +174,11 @@ public sealed class TrayIconService : IDisposable
         var behavior = _settings.CloseBehavior;
         if (behavior == "exit")
         {
+            // 统一走 ExitApplication：先异步清理 WebView2 / 辅助窗口，再正常关闭主窗口。
+            // 直接放行关闭会让 Closed 回调在 UI 线程里同步等待 WebView2 关闭，
+            // 随后 XAML 关闭阶段偶发 0xc000027b（0x80070032）stowed exception（JIT-error 弹窗）。
+            args.Cancel = true;
+            ExitApplication();
             return;
         }
 
@@ -268,7 +273,7 @@ public sealed class TrayIconService : IDisposable
     }
 
     /// <summary>托盘菜单"退出"：先完成 WebView2 清理（关键：先去掉内核进程再销毁主界面），
-    /// 再释放托盘图标、销毁窗口并确保进程退出。</summary>
+    /// 再释放托盘图标、关闭悬浮球/提醒窗，最后走 WinUI 正常关窗流程并兜底硬退出。</summary>
     private async void ExitApplication()
     {
         if (_forceExit)
@@ -285,6 +290,8 @@ public sealed class TrayIconService : IDisposable
             if (_mainWindow is MainWindow mainWindow)
             {
                 await mainWindow.ShutdownForExitAsync();
+                // 先关掉悬浮球 / 待办提醒等独立窗口，避免"最后窗口"判定与关闭顺序问题
+                mainWindow.CloseAuxiliaryWindowsForExit();
             }
             else
             {
@@ -297,21 +304,36 @@ public sealed class TrayIconService : IDisposable
             _logger.Warning(ex, "退出前清理 WebView2 失败（继续退出）");
         }
 
-        // 2) 内核已回收：再把托盘图标释放、窗口销毁、进程退出
+        // 2) 内核已回收：释放托盘图标，再走 WinUI 正常关闭主窗口（不要用 AppWindow.Destroy：
+        //    Destroy 会让 Window/AppWindow 处于半销毁状态，随后 XAML 关闭时抛 0x80070032 stowed exception，
+        //    即用户看到的 JIT-error/APPCRASH）。
         RemoveTrayIcon();
         try
         {
-            _mainWindow.AppWindow.Destroy();
+            _mainWindow.Close();
+            _logger.Information("托盘退出：主窗口已关闭");
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "销毁主窗口失败，强制退出");
+            _logger.Warning(ex, "关闭主窗口失败，改为强制退出");
         }
-        // 兜底：确保进程退出
-        if (Application.Current is not null)
+
+        // 3) 兜底：关掉最后一个 XAML 窗口后进程应自行结束；若 1.5s 后仍在（隐藏窗口/后台任务未退出），
+        //    直接硬退出，绕过 WinUI 关闭阶段的已知崩溃路径。
+        _ = Task.Run(async () =>
         {
-            Application.Current.Exit();
-        }
+            try
+            {
+                await Task.Delay(1500);
+                _logger.Warning("托盘退出：进程未在预期时间内结束，执行 Environment.Exit(0) 兜底");
+                Log.CloseAndFlush();
+                Environment.Exit(0);
+            }
+            catch
+            {
+                Environment.Exit(0);
+            }
+        });
     }
 
     private void CreateMessageWindow()

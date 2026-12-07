@@ -54,8 +54,12 @@
                                       VerticalScrollBarVisibility="Disabled"
                                       VerticalScrollMode="Disabled">
                             <StackPanel x:Name="ZoomBar" Orientation="Horizontal" Spacing="6" Padding="6">
-                                <Button Content="－" Padding="10,2" ToolTipService.ToolTip="缩小" Click="OnZoomOutClick"/>
-                                <Button Content="＋" Padding="10,2" ToolTipService.ToolTip="放大" Click="OnZoomInClick"/>
+                                <Button Padding="10,2" ToolTipService.ToolTip="缩小" Click="OnZoomOutClick">
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEBD0;" FontSize="14"/>
+                                </Button>
+                                <Button Padding="10,2" ToolTipService.ToolTip="放大" Click="OnZoomInClick">
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF109;" FontSize="14"/>
+                                </Button>
                                 <Button Content="适应宽度" ToolTipService.ToolTip="页面适应预览区宽度" Click="OnFitWidthClick"/>
                                 <Button Content="100%" ToolTipService.ToolTip="实际大小" Click="OnZoomResetClick"/>
                                 <TextBlock x:Name="ZoomText" Text="100%" VerticalAlignment="Center" MinWidth="48"

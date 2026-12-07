@@ -71,6 +71,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAiAssistChatService, AiAssistChatService>();
         // 一次性 AI 调用（复用上面的档案与 DPAPI 密钥）：供 AI 总结 / 思维导图 / HTML 编辑等页面使用
         services.AddSingleton<IAiQuickService, AiQuickService>();
+        // 问卷星公开问卷解析 + AI 权重 + 本地模拟答卷（只读页面）；提交由 WjxSubmitService 负责（第 4 步，多线程 + 虚拟 IP）
+        services.AddSingleton<WjxSurveyService>();
+        services.AddSingleton<IWjxSubmitService, WjxSubmitService>();
         // AI 结构化幻灯片大纲：按 JSON Schema 生成 + 校验 + 自动重试，单例
         services.AddSingleton<ISlidesAiService, SlidesAiService>();
         // 页面内 AI 厂商/模型选择器：单例（各功能页共享"上次使用的厂商 + 模型"）
@@ -154,6 +157,9 @@ public static class ServiceCollectionExtensions
 
         // FFmpeg 路径定位器：单例（用户自定义路径 → PATH/常见安装位置 → Assets 手动放置兜底，持久化 %LOCALAPPDATA%\AI-Tool-Box\app_settings.json）
         services.AddSingleton<FfmpegLocator>();
+
+        // 外部依赖检测与一键下载（lit.exe/语言包、FFmpeg、v2ray、llama.cpp、WebView2 等）：单例
+        services.AddSingleton<IDependencyBootstrapService, DependencyBootstrapService>();
 
         // 文件转换服务：单例（生命周期全局，保存 HttpClient 与 FFmpeg 定位缓存）
         services.AddSingleton<ITransformService, TransformService>();

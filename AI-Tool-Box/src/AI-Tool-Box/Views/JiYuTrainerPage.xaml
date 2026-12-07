@@ -13,7 +13,7 @@
         <!-- 顶部标题 -->
         <StackPanel Orientation="Horizontal" Spacing="10" Margin="20,14,0,0"
                     VerticalAlignment="Top" HorizontalAlignment="Left">
-            <FontIcon Glyph="&#xE95F;" FontSize="18" Foreground="#00E5FF"/>
+            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE156;" FontSize="18" Foreground="#00E5FF"/>
             <TextBlock Text="极域教室控制 · 功能面板" Style="{StaticResource SubtitleTextBlockStyle}" Foreground="#B0F7FF"/>
         </StackPanel>
 

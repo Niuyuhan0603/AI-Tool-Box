@@ -14,6 +14,9 @@
   #bar button:hover, #bar select:hover { background:#22323F; border-color:#00C8E0; }
   #bar .sep { width:1px; height:22px; background:#26343F; margin:0 4px; flex:0 0 auto; }
   #bar .accent { border-color:#00C8E0; color:#00E5FF; }
+  #bar button.iconbtn { width:28px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+  #bar button.withicon { display:inline-flex; align-items:center; gap:5px; }
+  #bar .ic { width:16px; height:16px; flex:0 0 auto; fill:currentColor; }
   #wrap { position:absolute; top:42px; left:0; right:0; bottom:0; overflow:auto; padding:18px; }
   #paper { background:#FFFFFF; color:#111418; max-width:900px; margin:0 auto; min-height:100%;
     padding:40px 48px; border-radius:6px; box-shadow:0 6px 28px rgba(0,0,0,.45);
@@ -49,10 +52,10 @@
     <option value="5">特大</option>
   </select>
   <span class="sep"></span>
-  <button onclick="cmd('bold')" title="加粗"><b>B</b></button>
-  <button onclick="cmd('italic')" title="斜体"><i>I</i></button>
-  <button onclick="cmd('underline')" title="下划线"><u>U</u></button>
-  <button onclick="cmd('strikeThrough')" title="删除线"><s>S</s></button>
+  <button class="iconbtn" onclick="cmd('bold')" title="加粗" aria-label="加粗"><svg class="ic" viewBox="0 0 20 20"><use href="#i-bold"/></svg></button>
+  <button class="iconbtn" onclick="cmd('italic')" title="斜体" aria-label="斜体"><svg class="ic" viewBox="0 0 20 20"><use href="#i-italic"/></svg></button>
+  <button class="iconbtn" onclick="cmd('underline')" title="下划线" aria-label="下划线"><svg class="ic" viewBox="0 0 20 20"><use href="#i-underline"/></svg></button>
+  <button class="iconbtn" onclick="cmd('strikeThrough')" title="删除线" aria-label="删除线"><svg class="ic" viewBox="0 0 20 20"><use href="#i-strike"/></svg></button>
   <span class="sep"></span>
   <select id="color" title="文字颜色" onchange="cmdValue('foreColor', this.value)">
     <option value="#111418">黑色</option>
@@ -62,33 +65,34 @@
     <option value="#6A1B9A">紫色</option>
     <option value="#E67E22">橙色</option>
   </select>
-  <button onclick="cmdValue('hiliteColor','#FFF59D')" title="高亮">🖍</button>
+  <button class="iconbtn" onclick="cmdValue('hiliteColor','#FFF59D')" title="高亮" aria-label="高亮"><svg class="ic" viewBox="0 0 20 20"><use href="#i-highlight"/></svg></button>
   <span class="sep"></span>
-  <button onclick="cmd('justifyLeft')" title="左对齐">⯇</button>
-  <button onclick="cmd('justifyCenter')" title="居中">≡</button>
-  <button onclick="cmd('justifyRight')" title="右对齐">⯈</button>
+  <button class="iconbtn" onclick="cmd('justifyLeft')" title="左对齐" aria-label="左对齐"><svg class="ic" viewBox="0 0 20 20"><use href="#i-align-left"/></svg></button>
+  <button class="iconbtn" onclick="cmd('justifyCenter')" title="居中" aria-label="居中"><svg class="ic" viewBox="0 0 20 20"><use href="#i-align-center"/></svg></button>
+  <button class="iconbtn" onclick="cmd('justifyRight')" title="右对齐" aria-label="右对齐"><svg class="ic" viewBox="0 0 20 20"><use href="#i-align-right"/></svg></button>
   <span class="sep"></span>
-  <button onclick="cmd('insertUnorderedList')" title="无序列表">• 列表</button>
-  <button onclick="cmd('insertOrderedList')" title="有序列表">1. 列表</button>
-  <button onclick="insertTable()" title="插入表格">表格</button>
-  <button onclick="insertLink()" title="插入链接">链接</button>
-  <button onclick="cmd('formatBlock','p')" title="清除格式">清格式</button>
+  <button class="withicon" onclick="cmd('insertUnorderedList')" title="无序列表"><svg class="ic" viewBox="0 0 20 20"><use href="#i-bullet"/></svg><span>列表</span></button>
+  <button class="withicon" onclick="cmd('insertOrderedList')" title="有序列表"><svg class="ic" viewBox="0 0 20 20"><use href="#i-number"/></svg><span>编号</span></button>
+  <button class="withicon" onclick="insertTable()" title="插入表格"><svg class="ic" viewBox="0 0 20 20"><use href="#i-table"/></svg><span>表格</span></button>
+  <button class="withicon" onclick="insertLink()" title="插入链接"><svg class="ic" viewBox="0 0 20 20"><use href="#i-link"/></svg><span>链接</span></button>
+  <button class="withicon" onclick="cmd('formatBlock','p')" title="清除格式"><svg class="ic" viewBox="0 0 20 20"><use href="#i-clear"/></svg><span>清格式</span></button>
   <span class="sep"></span>
-  <button onclick="insertSlideBreak()" title="插入分节线：演示文稿中每一节将成为一页幻灯片">分节线</button>
-  <button onclick="pickMedia('image')" title="插入图片（导出演示文稿时复制到同名 .assets 文件夹）">图片</button>
-  <button onclick="pickMedia('video')" title="插入视频（导出演示文稿时复制到同名 .assets 文件夹）">视频</button>
-  <button onclick="pickMedia('audio')" title="插入音频（导出演示文稿时复制到同名 .assets 文件夹）">音频</button>
-  <button onclick="insertFrame()" title="插入网页 / 交互程序（iframe）">网页</button>
+  <button class="withicon" onclick="insertSlideBreak()" title="插入分节线：演示文稿中每一节将成为一页幻灯片"><svg class="ic" viewBox="0 0 20 20"><use href="#i-pagebreak"/></svg><span>分节线</span></button>
+  <button class="withicon" onclick="pickMedia('image')" title="插入图片（导出演示文稿时复制到同名 .assets 文件夹）"><svg class="ic" viewBox="0 0 20 20"><use href="#i-image"/></svg><span>图片</span></button>
+  <button class="withicon" onclick="pickMedia('video')" title="插入视频（导出演示文稿时复制到同名 .assets 文件夹）"><svg class="ic" viewBox="0 0 20 20"><use href="#i-video"/></svg><span>视频</span></button>
+  <button class="withicon" onclick="pickMedia('audio')" title="插入音频（导出演示文稿时复制到同名 .assets 文件夹）"><svg class="ic" viewBox="0 0 20 20"><use href="#i-audio"/></svg><span>音频</span></button>
+  <button class="withicon" onclick="insertFrame()" title="插入网页 / 交互程序（iframe）"><svg class="ic" viewBox="0 0 20 20"><use href="#i-web"/></svg><span>网页</span></button>
   <span class="sep"></span>
-  <button onclick="cmd('undo')" title="撤销">↶</button>
-  <button onclick="cmd('redo')" title="重做">↷</button>
+  <button class="iconbtn" onclick="cmd('undo')" title="撤销" aria-label="撤销"><svg class="ic" viewBox="0 0 20 20"><use href="#i-undo"/></svg></button>
+  <button class="iconbtn" onclick="cmd('redo')" title="重做" aria-label="重做"><svg class="ic" viewBox="0 0 20 20"><use href="#i-redo"/></svg></button>
   <span class="sep"></span>
-  <button class="accent" onclick="askAi('rewrite')" title="AI 改写选中内容">AI 改写</button>
-  <button class="accent" onclick="askAi('continue')" title="AI 续写">AI 续写</button>
-  <button class="accent" onclick="askAi('polish')" title="AI 润色全文">AI 润色全文</button>
+  <button class="accent withicon" onclick="askAi('rewrite')" title="AI 改写选中内容"><svg class="ic" viewBox="0 0 20 20"><use href="#i-ai-rewrite"/></svg><span>AI 改写</span></button>
+  <button class="accent withicon" onclick="askAi('continue')" title="AI 续写"><svg class="ic" viewBox="0 0 20 20"><use href="#i-ai-continue"/></svg><span>AI 续写</span></button>
+  <button class="accent withicon" onclick="askAi('polish')" title="AI 润色全文"><svg class="ic" viewBox="0 0 20 20"><use href="#i-ai-polish"/></svg><span>AI 润色全文</span></button>
 </div>
 <div id="wrap"><div id="paper" contenteditable="true"></div></div>
 <div id="hint">选中文字后使用 AI 改写，效果更准</div>
+<script src="icons.js"></script>
 <script src="office-workspace.js"></script>
 <script src="office-layout.js"></script>
 <script>

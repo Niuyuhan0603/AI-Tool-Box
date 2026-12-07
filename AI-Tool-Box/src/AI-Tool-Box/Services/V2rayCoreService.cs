@@ -28,8 +28,11 @@ public interface IV2rayCoreService
     /// <summary>指定 v2ray.exe 路径（持久化到 %LOCALAPPDATA%\AI-Tool-Box\v2ray_path.txt）。</summary>
     void SetCorePath(string? path);
 
-    /// <summary>以指定账号启动核心，返回本地 HTTP 代理端口。</summary>
+    /// <summary>以指定账号启动核心，返回本地 HTTP 代理端口（自动挑选空闲端口）。</summary>
     Task<int> StartAsync(VpnGhAccount account, CancellationToken ct = default);
+
+    /// <summary>以指定账号启动核心，并使用指定的本地 HTTP 入站端口（问卷提交的多个虚拟 IP 出口各占一个端口）。</summary>
+    Task<int> StartAsync(VpnGhAccount account, int localPort, CancellationToken ct = default);
 
     /// <summary>停止核心进程。</summary>
     void Stop();
@@ -129,17 +132,32 @@ public sealed class V2rayCoreService : IV2rayCoreService
     }
 
     /// <inheritdoc/>
-    public async Task<int> StartAsync(VpnGhAccount account, CancellationToken ct = default)
+    public Task<int> StartAsync(VpnGhAccount account, CancellationToken ct = default)
+        => StartCoreAsync(account, 0, ct);
+
+    /// <inheritdoc/>
+    public Task<int> StartAsync(VpnGhAccount account, int localPort, CancellationToken ct = default)
+        => StartCoreAsync(account, localPort, ct);
+
+    /// <summary>启动核心；<paramref name="localPort"/> 为 0 时自动挑选空闲端口。</summary>
+    private async Task<int> StartCoreAsync(VpnGhAccount account, int localPort, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(account);
+        if (localPort > 0 && IsRunning && LocalPort == localPort)
+        {
+            // 复用：虚拟 IP 出口按线程分配端口，同一端口不必重新拉起核心
+            return localPort;
+        }
+
         Stop();
 
         var exe = CorePath ?? throw new FileNotFoundException(
             "未检测到 v2ray 核心（v2ray.exe）。请在 VPN 页点击「浏览…」指定，或使用 GreenHub 自带的 libs\\v2ray.exe。");
 
         Directory.CreateDirectory(WorkDir);
-        var port = FindFreePort();
-        var configPath = Path.Combine(WorkDir, "config.json");
+        var port = localPort > 0 ? localPort : FindFreePort();
+        // 多个核心同时运行（不同端口）时配置文件不能互相覆盖
+        var configPath = Path.Combine(WorkDir, $"config-{port}.json");
         var json = BuildConfig(account, port);
         // v2ray 不识别 UTF-8 BOM：必须无 BOM 写入
         await File.WriteAllTextAsync(configPath, json, new UTF8Encoding(false), ct);

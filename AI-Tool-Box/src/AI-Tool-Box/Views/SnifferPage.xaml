@@ -43,10 +43,10 @@
                            FontWeight="SemiBold" Margin="0,0,4,0"/>
 
                 <Button Grid.Column="1" Click="OnMiniBackClick" Padding="6,2" ToolTipService.ToolTip="后退">
-                    <FontIcon Glyph="&#xE72B;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF15B;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
                 <Button Grid.Column="2" Click="OnMiniForwardClick" Padding="6,2" ToolTipService.ToolTip="前进">
-                    <FontIcon Glyph="&#xE72A;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF181;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
 
                 <TextBox x:Name="MiniUrlBox"
@@ -60,7 +60,7 @@
                         Click="OnMiniGoClick"/>
 
                 <Button Grid.Column="5" Click="OnMiniRefreshClick" Padding="6,2" ToolTipService.ToolTip="刷新">
-                    <FontIcon Glyph="&#xE72C;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF13D;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
             </Grid>
         </Border>
@@ -213,13 +213,13 @@
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <Button Click="OnItemDownloadClick" Padding="8,2" ToolTipService.ToolTip="下载此资源">
                                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <FontIcon Glyph="&#xE896;" FontSize="12"/>
+                                                <FontIcon Glyph="&#xF150;" FontFamily="{StaticResource IconFontRegular}" FontSize="12"/>
                                                 <TextBlock Text="下载" FontSize="12"/>
                                             </StackPanel>
                                         </Button>
                                         <Button Click="OnItemRetryClick" Padding="8,2" ToolTipService.ToolTip="重试（重新下载此资源）">
                                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <FontIcon Glyph="&#xE72C;" FontSize="12"/>
+                                                <FontIcon Glyph="&#xF13D;" FontFamily="{StaticResource IconFontRegular}" FontSize="12"/>
                                                 <TextBlock Text="重试" FontSize="12"/>
                                             </StackPanel>
                                         </Button>
@@ -278,7 +278,7 @@
                                         <Button Grid.Column="1" Click="OnDownloadRetryClick" Padding="8,2"
                                                 ToolTipService.ToolTip="重试失败的下载">
                                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <FontIcon Glyph="&#xE72C;" FontSize="12"/>
+                                                <FontIcon Glyph="&#xF13D;" FontFamily="{StaticResource IconFontRegular}" FontSize="12"/>
                                                 <TextBlock Text="重试" FontSize="12"/>
                                             </StackPanel>
                                         </Button>

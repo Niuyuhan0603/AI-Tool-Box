@@ -57,6 +57,23 @@ public sealed partial class TodoReminderWindow : Window
         Closed += (_, _) => OpenWindows.Remove(this);
     }
 
+    /// <summary>关闭全部提醒窗口（应用退出时调用）。</summary>
+    internal static void CloseAll()
+    {
+        foreach (var window in OpenWindows.ToArray())
+        {
+            try
+            {
+                window.Close();
+            }
+            catch
+            {
+                // 退出阶段窗口可能已销毁，忽略。
+            }
+        }
+        OpenWindows.Clear();
+    }
+
     private void ConfigureWindow()
     {
         try

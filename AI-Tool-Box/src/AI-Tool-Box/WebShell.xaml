@@ -62,13 +62,13 @@
                         Click="OnBackClick"
                         ToolTipService.ToolTip="后退"
                         Padding="8,4">
-                    <FontIcon Glyph="&#xE72B;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF15B;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
                 <Button Grid.Column="1"
                         Click="OnForwardClick"
                         ToolTipService.ToolTip="前进"
                         Padding="8,4">
-                    <FontIcon Glyph="&#xE72A;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF181;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
                 <TextBox x:Name="AddressBox"
                          Grid.Column="2"
@@ -88,7 +88,7 @@
                         Click="OnAddBookmarkClick"
                         ToolTipService.ToolTip="添加书签"
                         Padding="8,4">
-                    <FontIcon Glyph="&#xE728;" FontFamily="{StaticResource SymbolThemeFontFamily}"/>
+                    <FontIcon Glyph="&#xF1E8;" FontFamily="{StaticResource IconFontRegular}"/>
                 </Button>
             </Grid>
 
@@ -128,7 +128,7 @@
                     BorderThickness="0"
                     ToolTipService.ToolTip="快捷菜单：书签 / 历史 / 下载"
                     AutomationProperties.Name="快捷菜单">
-                <FontIcon Glyph="&#xE712;" FontFamily="{StaticResource SymbolThemeFontFamily}" Foreground="White"/>
+                <FontIcon Glyph="&#xE824;" FontFamily="{StaticResource IconFontRegular}" Foreground="White"/>
             </Button>
 
             <Border x:Name="HoverMenu"

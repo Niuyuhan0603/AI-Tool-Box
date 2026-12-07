@@ -21,6 +21,9 @@ public sealed class AiAssistSettingsService : IAiAssistSettingsService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "AI-Tool-Box", "ai_assist_settings.json");
 
+    /// <summary>当前配置版本：2 = 2026-12 厂商与模型预置。</summary>
+    private const int CurrentSettingsVersion = 2;
+
     private readonly ILogger _logger;
 
     /// <summary>当前设置（构造时从磁盘加载，失败则用默认档案）。</summary>
@@ -43,6 +46,7 @@ public sealed class AiAssistSettingsService : IAiAssistSettingsService
     {
         var changed = BackfillProfileModels();
         changed |= RebrandLegacyProfiles();
+        changed |= RefreshOutdatedPresetModels();
         foreach (var profile in Settings.Profiles.Where(p => p.NoKeyRequired))
         {
             var models = OllamaService.IsLoopbackEndpoint(profile.BaseUrl)
@@ -75,6 +79,41 @@ public sealed class AiAssistSettingsService : IAiAssistSettingsService
             changed = true;
         }
         return changed;
+    }
+
+    /// <summary>一次性升级旧版预置模型列表（例如 deepseek-chat / glm-4.5 / gpt-4o）。
+    /// 只在 SettingsVersion &lt; 2 时执行，避免覆盖用户之后的自定义模型。</summary>
+    private bool RefreshOutdatedPresetModels()
+    {
+        if (Settings.SettingsVersion >= CurrentSettingsVersion)
+        {
+            return false;
+        }
+
+        foreach (var p in Settings.Profiles.Where(p => !p.NoKeyRequired))
+        {
+            var preset = AiProviderPresets.All.FirstOrDefault(x =>
+                !x.NoKeyRequired &&
+                string.Equals(x.BaseUrl.TrimEnd('/'), (p.BaseUrl ?? string.Empty).TrimEnd('/'),
+                    StringComparison.OrdinalIgnoreCase));
+            if (preset is null || preset.Models.Count == 0)
+            {
+                continue;
+            }
+
+            p.Models.Clear();
+            p.Models.AddRange(preset.Models);
+            if (!p.Models.Contains(p.DefaultModel ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            {
+                p.DefaultModel = preset.Models[0];
+            }
+
+            _logger.Information("AI 预置模型已升级：{Profile} → {Models}",
+                p.DisplayName, string.Join(", ", p.Models));
+        }
+
+        Settings.SettingsVersion = CurrentSettingsVersion;
+        return true;
     }
 
     /// <summary>旧版本把本地档案命名为“本地 Ollama（免鉴权）”，现已改为“本地 AI 推理（免鉴权）”。</summary>
@@ -114,7 +153,7 @@ public sealed class AiAssistSettingsService : IAiAssistSettingsService
             _logger.Warning(ex, "右侧栏AI辅助设置加载失败，使用默认配置");
         }
 
-        var def = new AiAssistSettings { SelectedProfileId = "" };
+        var def = new AiAssistSettings { SelectedProfileId = "", SettingsVersion = CurrentSettingsVersion };
         def.SelectedProfileId = def.Profiles[0].Id;
         return def;
     }

@@ -5,6 +5,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using Serilog;
 using System.Collections.ObjectModel;
@@ -508,7 +509,12 @@ public sealed partial class WebShell : UserControl
             var item = new MenuFlyoutItem
             {
                 Text = IsSatellite ? "拖回主窗口（合并到主窗口）" : "在新窗口打开此标签",
-                Icon = new FontIcon { Glyph = "\uE8A7" }
+                Icon = new FontIcon
+                {
+                    Glyph = "\uF8BD",
+                    FontFamily = new FontFamily(
+                        "ms-appx:///Assets/Fonts/FluentSystemIcons-Regular.ttf#FluentSystemIcons-Regular")
+                }
             };
             item.Click += (_, _) =>
             {
@@ -1000,6 +1006,23 @@ public sealed partial class WebShell : UserControl
     /// <summary>从全局注册表移除卫星窗口。</summary>
     internal static void UnregisterSatellite(Guid id)
         => SatelliteWindows.Remove(id);
+
+    /// <summary>关闭全部撕离出来的浏览器卫星窗口（应用退出时调用）。</summary>
+    internal static void CloseAllSatellites()
+    {
+        foreach (var window in SatelliteWindows.Values.ToArray())
+        {
+            try
+            {
+                window.Close();
+            }
+            catch
+            {
+                // 退出阶段窗口可能已销毁，忽略。
+            }
+        }
+        SatelliteWindows.Clear();
+    }
 
     #endregion
 

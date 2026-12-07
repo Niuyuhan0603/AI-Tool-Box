@@ -481,30 +481,46 @@
                                     </VariableSizedWrapGrid>
                                     <TextBlock Text="对齐与分布" Style="{StaticResource PanelTitleStyle}"/>
                                     <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="40" ItemHeight="34">
-                                        <Button Content="⇤" FontSize="15" Margin="2" Tag="left"
+                                        <Button Margin="2" Tag="left"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="左对齐（多选时按最左对象）"/>
-                                        <Button Content="⇔" FontSize="15" Margin="2" Tag="center"
+                                                ToolTipService.ToolTip="左对齐（多选时按最左对象）">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE033;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="center"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="水平居中"/>
-                                        <Button Content="⇥" FontSize="15" Margin="2" Tag="right"
+                                                ToolTipService.ToolTip="水平居中">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE025;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="right"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="右对齐"/>
-                                        <Button Content="⤒" FontSize="15" Margin="2" Tag="top"
+                                                ToolTipService.ToolTip="右对齐">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE039;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="top"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="顶端对齐"/>
-                                        <Button Content="⇕" FontSize="15" Margin="2" Tag="middle"
+                                                ToolTipService.ToolTip="顶端对齐">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE04A;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="middle"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="垂直居中"/>
-                                        <Button Content="⤓" FontSize="15" Margin="2" Tag="bottom"
+                                                ToolTipService.ToolTip="垂直居中">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE02B;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="bottom"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnAlignClick"
-                                                ToolTipService.ToolTip="底端对齐"/>
-                                        <Button Content="⇹" FontSize="15" Margin="2" Tag="h"
+                                                ToolTipService.ToolTip="底端对齐">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE01F;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="h"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnDistributeClick"
-                                                ToolTipService.ToolTip="水平等距分布（至少 3 个对象）"/>
-                                        <Button Content="⇳" FontSize="15" Margin="2" Tag="v"
+                                                ToolTipService.ToolTip="水平等距分布（至少 3 个对象）">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE042;" FontSize="15"/>
+                                        </Button>
+                                        <Button Margin="2" Tag="v"
                                                 Style="{StaticResource GlyphTileStyle}" Click="OnDistributeClick"
-                                                ToolTipService.ToolTip="垂直等距分布（至少 3 个对象）"/>
+                                                ToolTipService.ToolTip="垂直等距分布（至少 3 个对象）">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE043;" FontSize="15"/>
+                                        </Button>
                                     </VariableSizedWrapGrid>
 
                                     <StackPanel x:Name="ShapeStylePanel" Spacing="6" Visibility="Collapsed">
@@ -546,22 +562,22 @@
                                     <Button FontSize="12" Padding="8,3" Tag="justifyLeft"
                                             Click="OnPptxCommandClick"
                                             ToolTipService.ToolTip="左对齐选中文字">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8E4;" FontSize="12"/>
+                                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF79F;" FontSize="12"/>
                                     </Button>
                                     <Button FontSize="12" Padding="8,3" Tag="justifyCenter"
                                             Click="OnPptxCommandClick"
                                             ToolTipService.ToolTip="居中对齐选中文字">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8E3;" FontSize="12"/>
+                                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF799;" FontSize="12"/>
                                     </Button>
                                     <Button FontSize="12" Padding="8,3" Tag="justifyRight"
                                             Click="OnPptxCommandClick"
                                             ToolTipService.ToolTip="右对齐选中文字">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8E2;" FontSize="12"/>
+                                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF7A1;" FontSize="12"/>
                                     </Button>
                                     <Button FontSize="12" Padding="8,3" Tag="justifyFull"
                                             Click="OnPptxCommandClick"
                                             ToolTipService.ToolTip="两端对齐选中文字">
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8E5;" FontSize="12"/>
+                                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF79D;" FontSize="12"/>
                                     </Button>
                                 </StackPanel>
 
@@ -1117,13 +1133,17 @@
 
                     <Button x:Name="NextSlideButton" Content="下一页" FontSize="11" Click="OnNextOfficeSlideClick"/>
                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Button Content="−" FontSize="13" Padding="8,2" Click="OnZoomOutClick"
-                                ToolTipService.ToolTip="缩小幻灯片（最小 30%）"/>
+                        <Button FontSize="13" Padding="8,2" Click="OnZoomOutClick"
+                                ToolTipService.ToolTip="缩小幻灯片（最小 30%）">
+                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF8C6;" FontSize="13"/>
+                        </Button>
                         <TextBlock x:Name="ZoomText" Text="100%" FontSize="11" MinWidth="44"
                                    TextAlignment="Center" VerticalAlignment="Center"
                                    ToolTipService.ToolTip="当前幻灯片缩放比例"/>
-                        <Button Content="+" FontSize="13" Padding="8,2" Click="OnZoomInClick"
-                                ToolTipService.ToolTip="放大幻灯片（最大 200%）"/>
+                        <Button FontSize="13" Padding="8,2" Click="OnZoomInClick"
+                                ToolTipService.ToolTip="放大幻灯片（最大 200%）">
+                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF8C4;" FontSize="13"/>
+                        </Button>
                         <Button Content="适应窗口" FontSize="11" Padding="8,2" Click="OnZoomFitClick"
                                 ToolTipService.ToolTip="按画布可用宽高自动缩放整页（自动模式）并保持 16:9"/>
                     </StackPanel>
@@ -1231,7 +1251,7 @@
                     Style="{StaticResource AccentButtonStyle}"
                     ToolTipService.ToolTip="幻灯片工具：新建 / 删除、文字、图片、背景、动画"
                     AutomationProperties.Name="沉浸模式工具菜单">
-                <FontIcon Glyph="&#xE700;" FontSize="22"/>
+                <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF560;" FontSize="22"/>
                 <Button.Flyout>
                     <MenuFlyout Placement="TopEdgeAlignedLeft">
                         <MenuFlyoutItem Text="新建幻灯片" Click="OnImmersiveAddSlideClick"/>

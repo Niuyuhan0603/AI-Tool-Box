@@ -113,7 +113,7 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="svc:LanPeer">
                                     <StackPanel Orientation="Horizontal" Spacing="10" Padding="0,2">
-                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18"
+                                        <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="{x:Bind Glyph}" FontSize="18"
                                                   Foreground="{ThemeResource AccentFillColorDefaultBrush}"/>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{x:Bind Alias}"/>

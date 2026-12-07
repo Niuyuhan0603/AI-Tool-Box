@@ -19,6 +19,7 @@ public sealed partial class MainWindow : Window,
     private readonly INavigationService _navigation;
     private readonly IWebShellService _webShell;
     private string? _lastSelectedTag;
+    private NavigationViewItem? _filledNavItem;
     /// <summary>WebShell 当前挂载的可视槽（null = 已归还 HiddenWebHost）。</summary>
     private Border? _currentWebShellSlot;
     /// <summary>系统托盘服务（缩小至托盘，关闭拦截 + 托盘菜单）。</summary>
@@ -103,12 +104,6 @@ public sealed partial class MainWindow : Window,
         catch (Exception ex)
         {
             _logger.Warning(ex, "待办任务调度启动失败");
-        }
-
-        // 诊断用：设置 AITB_PET_TEST=1 启动时直接隐藏主窗口并显示桌宠，便于截图排查布局。
-        if (Environment.GetEnvironmentVariable("AITB_PET_TEST") == "1")
-        {
-            DispatcherQueue.TryEnqueue(() => HideToDesktopPet());
         }
 
         // 应用退出时终止内嵌外部程序（JiYuTrainer / MusicPlayer2），并统一关闭所有 WebView2，
@@ -221,11 +216,39 @@ public sealed partial class MainWindow : Window,
     private readonly object _exitCleanupGate = new();
     private Task? _exitCleanupTask;
 
-    /// <summary>
-    /// 执行退出清理（供托盘"退出"等异步退出路径 await）：
-    /// 置关闭标志阻止新建 WebView2 → 关闭主壳与全部登记实例 → 等待内核退出 → 强杀本应用派生的 msedgewebview2。
-    /// 不触碰 UserDataFolder / CreationProperties，缓存与登录态（Cookie）保持原样。
-    /// </summary>
+    /// <summary>退出前关闭悬浮球与待办提醒等独立窗口，确保主窗口是最后一个 XAML 窗口。</summary>
+    internal void CloseAuxiliaryWindowsForExit()
+    {
+        try
+        {
+            _petWindow?.Close();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "关闭桌面悬浮球失败");
+        }
+        _petWindow = null;
+
+        try
+        {
+            Views.TodoReminderWindow.CloseAll();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "关闭待办提醒窗口失败");
+        }
+
+        try
+        {
+            WebShell.CloseAllSatellites();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "关闭浏览器撕离窗口失败");
+        }
+    }
+
+    /// <summary>执行退出清理（供托盘"退出"等异步退出路径 await）：</summary>
     internal Task ShutdownForExitAsync()
     {
         lock (_exitCleanupGate)
@@ -239,6 +262,19 @@ public sealed partial class MainWindow : Window,
     {
         // 1) 先置关闭标志：阻止退出过程中 Loaded/导航等再拉起新的 WebView2 内核进程
         WebView2Lifecycle.IsShuttingDown = true;
+
+        // 1.1) 停止待办轮询，避免退出过程中又弹出新的提醒窗口
+        try
+        {
+            if (App.Services.GetService(typeof(TodoService)) is TodoService todo)
+            {
+                todo.Stop();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Debug(ex, "退出时停止待办调度失败（可忽略）");
+        }
 
         // 2) 主壳常驻 HiddenWebHost，不随页面卸载，必须先关闭其全部标签
         try
@@ -561,6 +597,9 @@ public sealed partial class MainWindow : Window,
             return;
         }
 
+        // 选中项用填充图标，其余恢复线框图标
+        ApplyFilledNavIcon(item);
+
         // 如果已经在该功能页，二次点击 → 关闭功能（淡出回欢迎页）
         if (tag == _lastSelectedTag)
         {
@@ -614,6 +653,7 @@ public sealed partial class MainWindow : Window,
                         "HtmlEditor" => NavigateWithLog<HtmlEditorPage>("HTML 编辑器（HtmlEditorPage：富文本 + AI + 多格式导出）"),
                         "Calculator" => NavigateWithLog<CalculatorPage>("科学计算器（CalculatorPage：表达式 + 函数绘图）"),
                         "Todo" => NavigateWithLog<TodoPage>("待办任务（TodoPage：定时提醒 / 重复延时 / 右下角弹窗）"),
+                        "SurveySim" => NavigateWithLog<SurveySimPage>("问卷模拟答卷（SurveySimPage：导入问卷星公开链接 + 本地模拟 + 多线程提交）"),
                         "Physics" => NavigateWithLog<PhysicsSimPage>("物理模拟器（PhysicsSimPage：可搭场景 + AI 生成）"),
                         "Genetics" => NavigateWithLog<GeneticsPage>("生物遗传模拟器（GeneticsPage：杂交 / 哈代-温伯格）"),
                         "WrongBook" => NavigateWithLog<WrongBookPage>("错题本（WrongBookPage：本地题库 + AI 出题）"),
@@ -647,6 +687,7 @@ public sealed partial class MainWindow : Window,
                 _navigation.Navigate<WelcomePage>();
                 _lastSelectedTag = null;
                 RootNav.SelectedItem = null;
+                ClearFilledNavIcon();
             }
         }
         catch (Exception ex)
@@ -716,6 +757,61 @@ public sealed partial class MainWindow : Window,
         _logger.Information("内测人员已解锁：Edge扩展引入测试侧栏项已显示");
     }
 
+    /// <summary>选中项切换到 Filled 图标，并恢复上一项的 Regular 图标。</summary>
+    private void ApplyFilledNavIcon(NavigationViewItem item)
+    {
+        if (ReferenceEquals(_filledNavItem, item))
+        {
+            return;
+        }
+
+        if (_filledNavItem?.Icon is FontIcon previous)
+        {
+            SetNavIconVariant(previous, filled: false);
+        }
+
+        _filledNavItem = item;
+
+        if (item.Icon is FontIcon current)
+        {
+            SetNavIconVariant(current, filled: true);
+        }
+    }
+
+    /// <summary>清除填充状态（导航失败回到欢迎页时使用）。</summary>
+    private void ClearFilledNavIcon()
+    {
+        if (_filledNavItem?.Icon is FontIcon previous)
+        {
+            SetNavIconVariant(previous, filled: false);
+        }
+
+        _filledNavItem = null;
+    }
+
+    /// <summary>在 FluentSystemIcons Regular / Filled 两套字体间切换；
+    /// FontIcon.Tag 以 "RegularHex;FilledHex" 存放两套码位（两套字体的码位并不相同）。</summary>
+    private static void SetNavIconVariant(FontIcon icon, bool filled)
+    {
+        var familyKey = filled ? "IconFontFilled" : "IconFontRegular";
+        if (Application.Current.Resources.ContainsKey(familyKey)
+            && Application.Current.Resources[familyKey] is FontFamily family)
+        {
+            icon.FontFamily = family;
+        }
+
+        if (icon.Tag is string spec)
+        {
+            var parts = spec.Split(';');
+            if (parts.Length == 2
+                && int.TryParse(parts[filled ? 1 : 0], System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out var codePoint))
+            {
+                icon.Glyph = char.ConvertFromUtf32(codePoint);
+            }
+        }
+    }
+
     /// <summary>按 Tag 选中导航项（跨层跳转入口；已在目标页时忽略，避免误触发"二次点击回欢迎页"）。</summary>
     private void SelectNavTag(string tag)
     {
@@ -724,13 +820,64 @@ public sealed partial class MainWindow : Window,
             return;
         }
 
-        NavigationViewItem? found = RootNav.MenuItems.OfType<NavigationViewItem>()
-            .Concat(RootNav.FooterMenuItems.OfType<NavigationViewItem>())
-            .FirstOrDefault(it => it.Tag as string == tag);
+        NavigationViewItem? found = FindNavItem(RootNav.MenuItems, tag)
+            ?? FindNavItem(RootNav.FooterMenuItems, tag);
 
         if (found is not null)
         {
+            // 分组默认折叠：跨层跳转时自动展开目标项所属分组，避免"选中了但看不见"
+            ExpandAncestors(RootNav.MenuItems, found);
             RootNav.SelectedItem = found;
         }
+    }
+
+    /// <summary>在分组导航树中递归查找指定 Tag 的叶子项。</summary>
+    private static NavigationViewItem? FindNavItem(IEnumerable<object> items, string tag)
+    {
+        foreach (var entry in items)
+        {
+            if (entry is not NavigationViewItem item)
+            {
+                continue;
+            }
+
+            if (item.Tag as string == tag)
+            {
+                return item;
+            }
+
+            var child = FindNavItem(item.MenuItems, tag);
+            if (child is not null)
+            {
+                return child;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>递归展开目标项的所有祖先分组；返回是否已找到目标。</summary>
+    private static bool ExpandAncestors(IEnumerable<object> items, NavigationViewItem target)
+    {
+        foreach (var entry in items)
+        {
+            if (entry is not NavigationViewItem item)
+            {
+                continue;
+            }
+
+            if (ReferenceEquals(item, target))
+            {
+                return true;
+            }
+
+            if (ExpandAncestors(item.MenuItems, target))
+            {
+                item.IsExpanded = true;
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -69,7 +69,7 @@ public sealed partial class AiAssistViewModel : ObservableObject
     public ObservableCollection<string> AvailableModels { get; } = new();
 
     /// <summary>操作反馈（输入框上方一行提示）。</summary>
-    [ObservableProperty] private string _statusHint = "选择提供商与模型即可开始对话；API-Key 在 设置 → 右侧栏AI辅助 中填写。";
+    [ObservableProperty] private string _statusHint = "选择提供商与模型即可开始对话；API-Key 在 设置 → 默认 AI 中填写。";
 
     /// <summary>当前选中档案。</summary>
     [ObservableProperty] private AiAssistProfile? _selectedProfile;
@@ -274,7 +274,7 @@ public sealed partial class AiAssistViewModel : ObservableObject
         var profile = SelectedProfile;
         if (profile is null)
         {
-            StatusHint = "没有可用提供商：请在 设置 → 右侧栏AI辅助 中添加。";
+            StatusHint = "没有可用提供商：请在 设置 → 默认 AI 中添加。";
             return;
         }
         if (string.IsNullOrWhiteSpace(Input))
@@ -292,7 +292,7 @@ public sealed partial class AiAssistViewModel : ObservableObject
         }
         if (string.IsNullOrWhiteSpace(Model))
         {
-            StatusHint = "请填写模型标识（如 gpt-4o-mini）。";
+            StatusHint = "请填写模型标识（如 gpt-6.2-sol）。";
             return;
         }
 

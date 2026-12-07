@@ -87,6 +87,6 @@
         </Grid>
 
         <TextBlock x:Name="StatusText" Grid.Row="3" FontSize="12" Opacity="0.85" TextWrapping="Wrap"
-                   Text="沙箱已禁用 io/os/load 等危险库；toolbox.ai 会调用「设置 → 右侧栏AI辅助」中的提供商。"/>
+                   Text="沙箱已禁用 io/os/load 等危险库；toolbox.ai 会调用「设置 → 默认 AI」中的提供商。"/>
     </Grid>
 </Page>

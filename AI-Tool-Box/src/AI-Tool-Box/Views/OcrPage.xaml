@@ -59,23 +59,31 @@
                                               VerticalScrollBarVisibility="Disabled"
                                               VerticalScrollMode="Disabled">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <Button Content="◀" ToolTipService.ToolTip="上一页"
+                                        <Button ToolTipService.ToolTip="上一页"
                                                 Click="OnPdfPrevClick"
-                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2AA;" FontSize="14"/>
+                                        </Button>
                                         <TextBlock x:Name="PdfPageIndicator"
                                                    Text="– / –"
                                                    MinWidth="70"
                                                    TextAlignment="Center"
                                                    VerticalAlignment="Center"
                                                    Foreground="{ThemeResource SystemControlPageTextBaseMediumBrush}"/>
-                                        <Button Content="▶" ToolTipService.ToolTip="下一页"
+                                        <Button ToolTipService.ToolTip="下一页"
                                                 Click="OnPdfNextClick"
-                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"/>
+                                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF2B0;" FontSize="14"/>
+                                        </Button>
                                         <Rectangle Width="1" Height="24"
                                                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
                                                    VerticalAlignment="Center"/>
-                                        <Button Content="＋" ToolTipService.ToolTip="放大" Padding="10,4" Click="OnPdfZoomInClick"/>
-                                        <Button Content="－" ToolTipService.ToolTip="缩小" Padding="10,4" Click="OnPdfZoomOutClick"/>
+                                        <Button ToolTipService.ToolTip="放大" Padding="10,4" Click="OnPdfZoomInClick">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF109;" FontSize="14"/>
+                                        </Button>
+                                        <Button ToolTipService.ToolTip="缩小" Padding="10,4" Click="OnPdfZoomOutClick">
+                                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xEBD0;" FontSize="14"/>
+                                        </Button>
                                         <Button Content="适应宽度" ToolTipService.ToolTip="页面适应窗口宽度" Click="OnPdfFitWidthClick"/>
                                         <Rectangle Width="1" Height="24"
                                                    Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
@@ -191,7 +199,7 @@
                         <Button Grid.Column="1" Click="OnCloseMenuClick" Padding="8"
                                 ToolTipService.ToolTip="关闭菜单（Esc）"
                                 AutomationProperties.Name="关闭菜单">
-                            <FontIcon Glyph="&#xE711;" FontSize="14"/>
+                            <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF369;" FontSize="14"/>
                         </Button>
                     </Grid>
 
@@ -210,7 +218,7 @@
                                     Click="OnPickImageClick"
                                     IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="OpenFile"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF42E;"/>
                                     <TextBlock Text="选择图片…"/>
                                 </StackPanel>
                             </Button>
@@ -219,7 +227,7 @@
                                     IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
                                     ToolTipService.ToolTip="选择 PDF 文件并使用 LiteParse2.0 提取全文文字">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="Document"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF378;"/>
                                     <TextBlock Text="识别 PDF…"/>
                                 </StackPanel>
                             </Button>
@@ -288,7 +296,7 @@
                                     Style="{StaticResource AccentButtonStyle}"
                                     Command="{x:Bind ViewModel.RecognizeCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="Play"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF605;"/>
                                     <TextBlock Text="开始识别"/>
                                 </StackPanel>
                             </Button>
@@ -296,7 +304,7 @@
                                     Command="{x:Bind ViewModel.RecognizeFormattedCommand}"
                                     ToolTipService.ToolTip="按字符坐标还原空格与缩进，适合文字清晰的截图 / 电脑界面截图 / 代码截图">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="Font"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF7E4;"/>
                                     <TextBlock Text="带格式识别"/>
                                 </StackPanel>
                             </Button>
@@ -327,14 +335,14 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{x:Bind ViewModel.CopyResultCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="Copy"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF32B;"/>
                                     <TextBlock Text="复制结果"/>
                                 </StackPanel>
                             </Button>
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{x:Bind ViewModel.InjectToWebCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <SymbolIcon Symbol="Globe"/>
+                                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF45A;"/>
                                     <TextBlock Text="注入当前网页焦点框"/>
                                 </StackPanel>
                             </Button>
@@ -376,7 +384,7 @@
                     Canvas.ZIndex="3"
                     ToolTipService.ToolTip="OCR 功能（可拖动，点击展开菜单）"
                     AutomationProperties.Name="OCR 功能菜单">
-                <FontIcon x:Name="OcrFabIcon" Glyph="&#xE710;" FontSize="22" RenderTransformOrigin="0.5,0.5">
+                <FontIcon x:Name="OcrFabIcon" FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF109;" FontSize="22" RenderTransformOrigin="0.5,0.5">
                     <FontIcon.RenderTransform>
                         <RotateTransform x:Name="OcrFabRotation"/>
                     </FontIcon.RenderTransform>

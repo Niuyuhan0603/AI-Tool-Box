@@ -452,13 +452,13 @@ public sealed partial class NovelPage : Page
         var key = profile.NoKeyRequired ? null : _keys.Load("assist:" + profile.Id);
         if (!profile.NoKeyRequired && string.IsNullOrWhiteSpace(key))
         {
-            StatusText.Text = $"提供商「{profile.DisplayName}」尚未填写 API-Key：请到「设置 → 右侧栏AI辅助」填写后再试。";
+            StatusText.Text = $"提供商「{profile.DisplayName}」尚未填写 API-Key：请到「设置 → 默认 AI」填写后再试。";
             return;
         }
         var model = AiPicker.EffectiveModel;
         if (string.IsNullOrWhiteSpace(model))
         {
-            StatusText.Text = "请选择模型（如 deepseek-chat / deepseek-reasoner）。";
+            StatusText.Text = "请选择模型（如 deepseek-flash / deepseek-v4-pro）。";
             return;
         }
 

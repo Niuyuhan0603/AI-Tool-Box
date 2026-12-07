@@ -30,7 +30,7 @@
                         CornerRadius="15"
                         VerticalAlignment="Top"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                    <FontIcon Glyph="&#xE77B;" FontSize="14"/>
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF5BD;" FontSize="14"/>
                 </Border>
             </Grid>
         </DataTemplate>
@@ -47,7 +47,7 @@
                         CornerRadius="15"
                         VerticalAlignment="Top"
                         Background="{ThemeResource AccentFillColorDefaultBrush}">
-                    <FontIcon Glyph="&#xE99A;" FontSize="14"
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xE1B8;" FontSize="14"
                               Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
                 </Border>
                 <Border Grid.Column="1"
@@ -100,7 +100,7 @@
                 <TextBlock Grid.Column="0" Text="AI 辅助" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
                 <Button Grid.Column="1" Click="OnCloseClick"
                         ToolTipService.ToolTip="收起 AI 辅助侧栏" Padding="6,2">
-                    <FontIcon Glyph="&#xE711;" FontSize="12"/>
+                    <FontIcon FontFamily="{StaticResource IconFontRegular}" Glyph="&#xF369;" FontSize="12"/>
                 </Button>
             </Grid>
 
